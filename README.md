@@ -109,6 +109,9 @@ shim/build.sh                              # Steam client shim in a pinned conta
 Architecture and the interfaces found on the device: [docs/architecture.md](docs/architecture.md).
 Plan and open points: [docs/roadmap.md](docs/roadmap.md).
 
+Signing key for this fork (once, from a terminal with `gh` signed in): `bash scripts/setup-signing.sh`.
+It stores the seed in the `MINISIGN_SEED` secret without printing it and commits the public key.
+
 Releases: tag `vX.Y.Z` matching `package.json`. GitHub Actions builds, tests, packages
 `ally-companion-X.Y.Z.zip`, signs `SHA256SUMS` with the `MINISIGN_SEED` secret and publishes the
 release.
