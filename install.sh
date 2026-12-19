@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Ally Companion installer: downloads the latest release, verifies checksum and
 # signature, installs into ~/homebrew/plugins/Ally Companion.
-#   curl -sL https://github.com/bassobr/Decky-Ally-Companion/raw/main/install.sh -o /tmp/ally-companion-install.sh && sudo bash /tmp/ally-companion-install.sh
+#   curl -sL https://github.com/Biswas005/Decky-Ally-Companion-base/raw/main/install.sh -o /tmp/ally-companion-install.sh && sudo bash /tmp/ally-companion-install.sh
 set -euo pipefail
 PLUGIN_NAME="Ally Companion"
-REPO="bassobr/Decky-Ally-Companion"
+REPO="Biswas005/Decky-Ally-Companion-base"
 # Release signing key, pinned here: the key and the verifier must not come from the zip they check.
 PUBKEY="untrusted comment: Ally Companion release signing key
 RWS38f5YBF9P5ORYDqf+/da56swXeggKz5y887jgbzyEA7OZvTB1o1DF"

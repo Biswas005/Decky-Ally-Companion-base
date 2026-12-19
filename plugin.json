@@ -1,11 +1,21 @@
 {
   "name": "Ally Companion",
-  "author": "bassobr",
-  "flags": ["root"],
+  "author": "bassobr, Biswas005",
+  "flags": [
+    "root"
+  ],
   "api_version": 1,
   "publish": {
-    "tags": ["hardware", "audio", "rgb", "rog-ally-x", "xbox-ally-x", "root"],
-    "description": "Speaker DSP, hardware fixes, lighting and update news for the ROG Xbox Ally X and ROG Ally X on SteamOS.",
+    "tags": [
+      "hardware",
+      "audio",
+      "rgb",
+      "xbox-ally",
+      "xbox-ally-x",
+      "rog-ally-x",
+      "root"
+    ],
+    "description": "Speaker DSP, hardware fixes, lighting and update news for the ROG Xbox Ally, ROG Xbox Ally X and ROG Ally X on SteamOS.",
     "image": ""
   }
 }

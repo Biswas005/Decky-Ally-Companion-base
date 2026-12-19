@@ -1,7 +1,7 @@
 {
   "name": "ally-companion",
-  "version": "0.5.6",
-  "description": "Decky plugin: speaker DSP, hardware fixes, lighting and update news for the ROG Xbox Ally X and ROG Ally X on SteamOS",
+  "version": "0.6.0",
+  "description": "Decky plugin: speaker DSP, hardware fixes, lighting and update news for the ROG Xbox Ally, ROG Xbox Ally X and ROG Ally X on SteamOS",
   "type": "module",
   "packageManager": "pnpm@11.20.0",
   "scripts": {
@@ -12,15 +12,15 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/bassobr/Decky-Ally-Companion.git"
+    "url": "git+https://github.com/Biswas005/Decky-Ally-Companion-base.git"
   },
-  "keywords": ["decky", "plugin", "rog-ally-x", "xbox-ally-x", "steamos", "inputplumber"],
+  "keywords": ["decky", "plugin", "xbox-ally", "rog-ally-x", "xbox-ally-x", "steamos", "inputplumber"],
   "author": "bassobr",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/bassobr/Decky-Ally-Companion/issues"
+    "url": "https://github.com/Biswas005/Decky-Ally-Companion-base/issues"
   },
-  "homepage": "https://github.com/bassobr/Decky-Ally-Companion#readme",
+  "homepage": "https://github.com/Biswas005/Decky-Ally-Companion-base#readme",
   "devDependencies": {
     "@decky/rollup": "^1.0.2",
     "@decky/ui": "^4.11.0",

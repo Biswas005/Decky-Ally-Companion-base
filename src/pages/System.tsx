@@ -7,7 +7,7 @@ import { FocusStop } from "../components/FocusStop";
 import { t } from "../strings";
 import type { PluginState } from "../types";
 
-const REPO_URL = "https://github.com/bassobr/Decky-Ally-Companion";
+const REPO_URL = "https://github.com/Biswas005/Decky-Ally-Companion-base";
 const BLOCK_LINES = 14;
 
 function blocks(text: string): string[] {

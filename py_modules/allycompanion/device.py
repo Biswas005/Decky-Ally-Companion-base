@@ -16,8 +16,9 @@ ARMOURY_DIR = "sys/class/firmware-attributes/asus-armoury/attributes"
 
 
 ENHANCED_VIBRATION_BOARDS = ("RC73XA", "RC73YA", "RC72LA")  # MCU knows Enhanced Vibration (5A D1 1F)
-IMPULSE_TRIGGER_BOARDS = ("RC73XA",)  # motors in the triggers
+IMPULSE_TRIGGER_BOARDS = ("RC73XA",)  # motors in the triggers (the RC73YA has none)
 CAP_HOLDS_BOARDS = ("RC72LA",)  # frequency cap measured to survive charger plug/unplug
+# RC73YA (Ryzen Z2 A): not measured yet, so it gets the RC73XA behaviour (cap re-sent on charger events).
 
 
 def board() -> str:

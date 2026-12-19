@@ -10,6 +10,11 @@ for a while and kicked again when they go over the cap.
 On the ROG Ally X (Z1 Extreme) the cap survives charger events (measured with four loaded cores:
 cap, CPPC max_perf and core clocks unchanged across unplug and replug), so there the module only
 keeps boost off; the cap refresh is not offered.
+
+On the ROG Xbox Ally (RC73YA, Ryzen Z2 A) the cpufreq driver may only offer boost per policy
+(amd-pstate since Linux 6.11 has policyN/boost and no global switch), so the module falls back to
+writing every policy's boost file when the global one is missing. Whether the cap slips on charger
+events there is not measured yet; it is treated like the Xbox Ally X.
 """
 from __future__ import annotations
 
@@ -23,6 +28,7 @@ from ..log import logger
 from ..module import Module, cancel_task
 
 BOOST = "sys/devices/system/cpu/cpufreq/boost"
+POLICY_BOOST_GLOB = "sys/devices/system/cpu/cpufreq/policy[0-9]*/boost"
 POLICY_GLOB = "sys/devices/system/cpu/cpu[0-9]*/cpufreq"
 COOLING_GLOB = "sys/class/thermal/cooling_device*"
 KICK_STEP_KHZ = 30_000
@@ -36,6 +42,36 @@ _CPU_RE = re.compile(r"/cpu(\d+)/cpufreq$")
 def policies() -> List[str]:
     found = [(int(m.group(1)), p) for p in sysfs.sorted_glob(POLICY_GLOB) if (m := _CPU_RE.search(p))]
     return [p for _, p in sorted(found)]
+
+
+def policy_boost_files() -> List[str]:
+    return sysfs.sorted_glob(POLICY_BOOST_GLOB)
+
+
+def boost_available() -> bool:
+    return os.path.exists(sysfs.p(BOOST)) or bool(policy_boost_files())
+
+
+def read_boost() -> Optional[str]:
+    """"0" when boost is off everywhere, "1" when it is on anywhere, None when not readable."""
+    if os.path.exists(sysfs.p(BOOST)):
+        return sysfs.read_str(sysfs.p(BOOST))
+    values = [sysfs.read_str(f) for f in policy_boost_files()]
+    values = [v for v in values if v is not None]
+    if not values:
+        return None
+    return "1" if any(v != "0" for v in values) else "0"
+
+
+def write_boost(value: str) -> None:
+    if os.path.exists(sysfs.p(BOOST)):
+        sysfs.write_str(sysfs.p(BOOST), value)
+        return
+    files = policy_boost_files()
+    if not files:
+        raise RuntimeError("cpufreq boost control not available")
+    for f in files:
+        sysfs.write_str(f, value)
 
 
 def refresh_processor_cooling() -> int:
@@ -121,17 +157,17 @@ class CpuBoost(Module):
         return not device.cap_holds_on_charger()
 
     def supported(self) -> Tuple[bool, str]:
-        if not os.path.exists(sysfs.p(BOOST)):
+        if not boost_available():
             return False, "cpufreq boost control not available"
         if "asus" not in sysfs.dmi("sys_vendor").lower():
             return False, "only for ASUS devices"
         return True, ""
 
     def is_applied(self) -> bool:
-        return sysfs.read_str(sysfs.p(BOOST)) == "0"
+        return read_boost() == "0"
 
     async def apply(self) -> None:
-        sysfs.write_str(sysfs.p(BOOST), "0")
+        write_boost("0")
         logger.info("[cpu_boost] boost disabled")
         if self.cap_slips():
             await self.kick_cap("apply")
@@ -141,7 +177,7 @@ class CpuBoost(Module):
         await cancel_task(self._watch_task)
         self._watch_task = None
         async with self._lock:
-            sysfs.write_str(sysfs.p(BOOST), "1")
+            write_boost("1")
             # The re-sent cap is a frequency-QoS request that survives boost=1; lift it explicitly.
             lifted = 0
             for pol in policies():
@@ -153,7 +189,7 @@ class CpuBoost(Module):
                     lifted, cooling)
 
     def details(self) -> Dict[str, Any]:
-        return {"boost": sysfs.read_str(sysfs.p(BOOST)), "capSlips": self.cap_slips(),
+        return {"boost": read_boost(), "capSlips": self.cap_slips(),
                 "refreshOnCharger": bool(self.cfg.get("refreshOnCharger", True)),
                 "overCapCores": self.over_cap_count(), "policies": len(policies()), "kicks": self._kicks,
                 "lastKick": self._last_kick, "override": self._override,
@@ -191,13 +227,13 @@ class CpuBoost(Module):
         return n
 
     def _cap_slipped(self) -> bool:
-        return sysfs.read_str(sysfs.p(BOOST)) != "0" or self.over_cap_count() > 0
+        return read_boost() != "0" or self.over_cap_count() > 0
 
     async def kick_cap(self, reason: str) -> None:
         """Re-send scaling_max_freq on every policy."""
         async with self._lock:
-            if sysfs.read_str(sysfs.p(BOOST)) != "0":
-                sysfs.write_str(sysfs.p(BOOST), "0")
+            if read_boost() != "0":
+                write_boost("0")
             saved = []
             try:
                 for pol in policies():

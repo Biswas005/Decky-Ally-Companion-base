@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 (2026-12-19, fork: Biswas005/Decky-Ally-Companion-base)
+
+- Base ROG Xbox Ally (RC73YA, Ryzen Z2 A) is a supported board. Trigger rumble stays off there (no
+  trigger motors); gyro fix, gamepad layout, Enhanced Vibration and speaker DSP use the Xbox Ally
+  settings. Not yet tested on hardware.
+- CPU boost falls back to the per-policy `boost` files when the global cpufreq switch is missing.
+- Updates, the known-issues feed and the installer point at this fork.
+
 ## 0.5.6 (2026-10-08)
 
 - In-app updates: the new version now replaces the old Quick Access panel itself, about 3 s after

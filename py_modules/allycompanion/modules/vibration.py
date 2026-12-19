@@ -10,7 +10,7 @@ so after resume and re-enumeration the settings are re-sent as a spaced series.
 
 Enhanced Vibration (Armoury Crate's "Xbox-recommended waveform", `5A D1 1F`) is independent of the
 intensity switch. While it is on, a HID-BPF program caps the driver's rumble magnitudes at the
-MCU's 100 (the driver sends up to 127, which rattles). "Mirror to triggers" (Xbox Ally X only)
+MCU's 100 (the driver sends up to 127, which rattles). "Mirror to triggers" (Xbox Ally X only; the base Xbox Ally has no trigger motors)
 copies grip rumble onto the impulse triggers through the same program.
 """
 from __future__ import annotations

@@ -107,16 +107,40 @@ def test_gyro_config_follows_the_board(sysroot):
     assert gyro.override_path() == "/etc/inputplumber/devices.d/50-rog_ally_x.yaml"
     _write(sysroot, "sys/class/dmi/id/board_name", "RC73XA\n")
     assert gyro.stock_path() == "/usr/share/inputplumber/devices/50-rog_xbox_ally.yaml"
+    _write(sysroot, "sys/class/dmi/id/board_name", "RC73YA\n")
+    assert gyro.stock_path() == "/usr/share/inputplumber/devices/50-rog_xbox_ally.yaml"
     _write(sysroot, "sys/class/dmi/id/board_name", "RC71L\n")
     assert gyro.config_file() is None and not gyro.Gyro().supported()[0]
 
 
 def test_enhanced_vibration_boards(sysroot):
     from allycompanion import device
-    for board, expected in (("RC73XA", True), ("RC72LA", True), ("RC71L", False)):
+    for board, expected in (("RC73XA", True), ("RC73YA", True), ("RC72LA", True), ("RC71L", False)):
         _write(sysroot, "sys/class/dmi/id/board_name", board + "\n")
         assert device.has_enhanced_vibration() is expected
         assert device.has_impulse_triggers() is (board == "RC73XA")
+
+
+def test_base_xbox_ally_is_supported(sysroot):
+    from allycompanion import device
+    _write(sysroot, "sys/class/dmi/id/board_name", "RC73YA\n")
+    assert device.supported() and device.model_name() == "ROG Xbox Ally"
+    assert not device.has_impulse_triggers()
+    assert not device.cap_holds_on_charger()  # not measured: treated like the Xbox Ally X
+
+
+def test_cpu_boost_falls_back_to_per_policy_boost(sysroot):
+    _write(sysroot, "sys/class/dmi/id/sys_vendor", "ASUSTeK COMPUTER INC.\n")
+    assert not cpu_boost.CpuBoost().supported()[0]
+    for n in (0, 1):
+        _write(sysroot, f"sys/devices/system/cpu/cpufreq/policy{n}/boost", "1\n")
+    assert cpu_boost.CpuBoost().supported()[0]
+    assert cpu_boost.read_boost() == "1"
+    cpu_boost.write_boost("0")
+    assert cpu_boost.read_boost() == "0"
+    assert all(open(os.path.join(sysroot, f"sys/devices/system/cpu/cpufreq/policy{n}/boost")).read().strip() == "0" for n in (0, 1))
+    _write(sysroot, "sys/devices/system/cpu/cpufreq/policy1/boost", "1\n")
+    assert cpu_boost.read_boost() == "1"  # on anywhere counts as on
 
 
 def test_steamos_version(sysroot):
@@ -468,7 +492,7 @@ def test_release_signature_is_checked_in_memory(monkeypatch):
     seed, pub = minisign.generate_keypair("test")
     sums = "a" * 64 + "  ally-companion-9.9.9.zip\n"
     sig = minisign.sign_bytes(sums.encode(), seed, pub, "ally-companion v9.9.9")
-    base = "https://github.com/bassobr/Decky-Ally-Companion/releases/download/v9.9.9/"
+    base = "https://github.com/Biswas005/Decky-Ally-Companion-base/releases/download/v9.9.9/"
     assets = {"ally-companion-9.9.9.zip": base + "z.zip", "SHA256SUMS": base + "s", "SHA256SUMS.minisig": base + "m"}
     monkeypatch.setattr(updater, "_fetch_text", lambda url, timeout=30: sums if url.endswith("/s") else sig)
     import builtins

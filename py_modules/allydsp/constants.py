@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 PLUGIN_NAME = "Ally Companion"
-USER_AGENT = "ally-companion/decky (+https://github.com/bassobr/Decky-Ally-Companion)"
+USER_AGENT = "ally-companion/decky (+https://github.com/Biswas005/Decky-Ally-Companion-base)"
 
 # Dolby profile ids from the DAX3 XML, in display order.
 PROFILES = [

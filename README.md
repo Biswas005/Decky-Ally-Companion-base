@@ -1,6 +1,10 @@
-# Ally Companion
+# Ally Companion (with base ROG Xbox Ally support)
 
-Decky Loader plugin for the **ROG Xbox Ally X** (RC73XA) and **ROG Ally X** (RC72LA) on SteamOS:
+> Fork of [bassobr/Decky-Ally-Companion](https://github.com/bassobr/Decky-Ally-Companion) that adds the
+> base **ROG Xbox Ally** (RC73YA, Ryzen Z2 A). See [Base ROG Xbox Ally](#base-rog-xbox-ally-rc73ya) for
+> what changed and what still needs checking on real hardware.
+
+Decky Loader plugin for the **ROG Xbox Ally** (RC73YA), **ROG Xbox Ally X** (RC73XA) and **ROG Ally X** (RC72LA) on SteamOS:
 one place for the hardware features that Armoury Crate covers on Windows and Handheld Daemon on
 other distributions. It builds on what SteamOS already ships (InputPlumber, steamos-manager, the
 ASUS kernel drivers) instead of replacing it, and it replaces two earlier plugins:
@@ -34,6 +38,7 @@ environment are taken over; nothing has to be set up again.
 |---|---|---|---|
 | ROG Xbox Ally X | RC73XA | Ryzen AI Z2 Extreme | BIOS 317, SteamOS 3.8.28 and 3.9.2 beta, Decky Loader 3.2.10-pre1 |
 | ROG Ally X | RC72LA | Ryzen Z1 Extreme | BIOS 312, SteamOS 3.8.28, Decky Loader 3.2.9 |
+| ROG Xbox Ally | RC73YA | Ryzen Z2 A | **Not yet tested on hardware** (this fork) |
 
 All pages work on both. Differences:
 
@@ -45,7 +50,28 @@ All pages work on both. Differences:
 - **Gyro fix** on the Ally X: InputPlumber presents it with the same controller id and sensor
   orientation as the Xbox Ally X, and the fix applies and reverts the same way.
 
-Other models (the original ROG Ally, the ROG Xbox Ally) are not targeted. Open checks are listed in
+### Base ROG Xbox Ally (RC73YA)
+
+What this fork changes for the RC73YA:
+
+- The board is recognised (`RC73YA` → "ROG Xbox Ally"), so the gamepad layout fix and every
+  board-gated page run there instead of reporting "unsupported device".
+- **Rumble on the impulse triggers** stays off: the base Xbox Ally has no trigger motors.
+  Grip vibration strength and Enhanced Vibration are offered (same MCU command set).
+- **Gyro fix** uses InputPlumber's `50-rog_xbox_ally.yaml`, the same config as the Xbox Ally X.
+- **Speaker DSP** uses the Dolby tuning for codec subsystem `10431394` from the same ASUS package as
+  the Xbox Ally X.
+- **CPU boost**: the Ryzen Z2 A can expose boost per cpufreq policy only (no global
+  `cpufreq/boost`), so the module falls back to writing every `policyN/boost`. Whether the firmware
+  drops the frequency cap on charger events is not measured yet, so the Xbox Ally X behaviour
+  (re-send the cap) is used.
+- Lighting, fan curves, battery and the rest detect their sysfs interfaces at runtime and are
+  greyed out with a reason if the RC73YA lacks one.
+
+Still to verify on a real RC73YA: diagnostics output (`allycompanion.cli diagnostics`), trigger
+motors absent, LED rings present, fan curve hwmon, CPU boost path and cap behaviour, Dolby tuning.
+
+The original ROG Ally is not targeted. Open checks are listed in
 [docs/roadmap.md](docs/roadmap.md).
 
 ## Install
@@ -53,7 +79,7 @@ Other models (the original ROG Ally, the ROG Xbox Ally) are not targeted. Open c
 Requires Decky Loader. In Desktop Mode, open Konsole:
 
 ```bash
-curl -sL https://github.com/bassobr/Decky-Ally-Companion/raw/main/install.sh -o /tmp/ally-companion-install.sh && sudo bash /tmp/ally-companion-install.sh
+curl -sL https://github.com/Biswas005/Decky-Ally-Companion-base/raw/main/install.sh -o /tmp/ally-companion-install.sh && sudo bash /tmp/ally-companion-install.sh
 ```
 
 Updates are offered in the plugin (System page). The plugin runs as root (Decky flag `root`);

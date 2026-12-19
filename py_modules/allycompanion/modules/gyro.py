@@ -13,7 +13,7 @@ and the legacy Camera action of Valve's Source layouts) apply that tilt differen
 - deck: composite device renamed so InputPlumber emulates the generic id with the stock matrix.
   Everything right, but layouts saved for the ROG Ally no longer apply.
 
-The ROG Xbox Ally X and the ROG Ally X get the same product id and IMU mount matrix from
+The ROG Xbox Ally, the ROG Xbox Ally X and the ROG Ally X get the same product id and IMU mount matrix from
 InputPlumber, each from its own config file. The override in /etc/inputplumber/devices.d has the
 name of that file, is generated from the installed stock file and stamped
 with its hash, so an InputPlumber update is detected (stale) and the override regenerated.
@@ -265,7 +265,7 @@ class Gyro(Module):
     def supported(self) -> Tuple[bool, str]:
         name = config_file()
         if name is None:
-            return False, f"needs a ROG Xbox Ally or ROG Ally X (board {device.board() or 'unknown'})"
+            return False, f"needs a ROG Xbox Ally, ROG Xbox Ally X or ROG Ally X (board {device.board() or 'unknown'})"
         if not os.path.exists(stock_path()):
             return False, f"InputPlumber config {name} not found"
         return True, ""

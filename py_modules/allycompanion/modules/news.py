@@ -29,7 +29,7 @@ STEAM_NEWS = ("https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=1
               "&feeds=steam_community_announcements")
 ASUS_BIOS = "https://www.asus.com/support/webapi/ProductV2/GetPDBIOS?website=global&model={board}&cpu={board}"
 ASUS_CDN = "https://dlcdnets.asus.com"
-KNOWN_ISSUES = "https://raw.githubusercontent.com/bassobr/Decky-Ally-Companion/main/news/known-issues.json"
+KNOWN_ISSUES = "https://raw.githubusercontent.com/Biswas005/Decky-Ally-Companion-base/main/news/known-issues.json"
 REFRESH_S = 6 * 3600
 RETRY_S = 30 * 60
 RESUME_DELAY_S = 30  # Wi-Fi is not back the moment the device wakes

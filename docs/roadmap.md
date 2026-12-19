@@ -1,6 +1,6 @@
 # Roadmap
 
-Targets: ROG Xbox Ally X (RC73XA) and ROG Ally X (RC72LA) on SteamOS. Bazzite (same InputPlumber
+Targets: ROG Xbox Ally X (RC73XA), ROG Ally X (RC72LA) and, in this fork, the ROG Xbox Ally (RC73YA, untested on hardware) on SteamOS. Bazzite (same InputPlumber
 stack since Bazzite 44) comes along where it costs nothing.
 
 ## Done (0.2.0, verified on the RC73XA)
