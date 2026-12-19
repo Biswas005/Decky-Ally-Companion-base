@@ -134,7 +134,7 @@ class BackButtons(Module):
     def __init__(self) -> None:
         super().__init__()
         self._path: Tuple[float, Optional[str]] = (0.0, None)
-        self._state: Tuple[float, Optional[str]] = (0.0, None)
+        self._profile_cache: Tuple[float, Optional[str]] = (0.0, None)
         self._watch_task: Optional[asyncio.Task] = None
         self._resume_task: Optional[asyncio.Task] = None
 
@@ -182,11 +182,11 @@ class BackButtons(Module):
         return value
 
     def profile_name(self, fresh: bool = False) -> Optional[str]:
-        ts, name = self._state
+        ts, name = self._profile_cache
         if fresh or time.monotonic() - ts > STATE_CACHE_S:
             v = self._get("ProfileName")
             name = str(v) if v is not None else None
-            self._state = (time.monotonic(), name)
+            self._profile_cache = (time.monotonic(), name)
         return name
 
     def _call(self, method: str, arg: str) -> None:
@@ -194,7 +194,7 @@ class BackButtons(Module):
         if path is None:
             raise RuntimeError("InputPlumber's controller device not found")
         dbus.call(INPUTPLUMBER_BUS, path, COMPOSITE_IFACE, method, "s", arg)
-        self._state = (0.0, None)
+        self._profile_cache = (0.0, None)
 
     def _base(self) -> Tuple[Dict[str, Any], str]:
         """The profile ours goes on top of, and its file if it came from one."""

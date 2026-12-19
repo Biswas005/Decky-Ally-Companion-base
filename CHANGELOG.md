@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1 (2026-12-19, fork)
+
+- Back buttons showed "status check failed: 'tuple' object is not callable" (found on the device):
+  the module kept a cache under a name of the base class's status method. Renamed; a test now
+  checks that no module hides a method of the base class.
+
 ## 0.9.0 (2026-12-19, fork)
 
 Fixes:

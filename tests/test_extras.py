@@ -166,7 +166,7 @@ def test_back_buttons_watcher_reloads_after_inputplumber_restarts(ip):
     asyncio.run(m.apply())
     n = len(ip.loaded)
     ip.name, ip.path = "Default", "/usr/share/inputplumber/profiles/default.yaml"  # InputPlumber restarted
-    m._state = (0.0, None)
+    m._profile_cache = (0.0, None)
     asyncio.run(m._check())
     assert len(ip.loaded) == n + 1 and ip.name == back_buttons.PROFILE_NAME
 
@@ -283,3 +283,23 @@ def test_duality_sends_one_colour_per_stick(sysroot, monkeypatch):
     assert sent[-2][1] == 0xB4 and sent[-1][1] == 0xB5
     assert _read(sysroot, f"{base}/multi_intensity") == "0 0 0 0"
     assert lighting.clean_values({"mode": "duality"}) == {"mode": "duality"}
+
+
+def test_no_module_shadows_a_method_of_the_base_class():
+    """0.9.0 on the device: BackButtons kept a cache in self._state, which hid Module._state()
+    and broke its status ("'tuple' object is not callable")."""
+    from allycompanion.module import Module
+    from allycompanion.modules import MODULES
+    base = {n for n in dir(Module) if callable(getattr(Module, n, None)) or isinstance(getattr(Module, n, None), property)}
+    for cls in MODULES:
+        clashes = set(vars(cls()).keys()) & base
+        assert not clashes, f"{cls.__name__} shadows {sorted(clashes)}"
+
+
+def test_back_buttons_status_reports(ip):
+    m = _module(back_buttons.BackButtons, {"enabled": True, "left": "screenshot", "right": "qam"})
+    m.supported = lambda: (True, "")
+    asyncio.run(m.apply())
+    st = asyncio.run(m.status_async())
+    assert st["state"] == "applied" and st["details"]["profile"] == back_buttons.PROFILE_NAME
+    assert st["details"]["left"] == "screenshot" and st["details"]["found"]
