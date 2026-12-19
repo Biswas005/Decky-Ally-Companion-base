@@ -17,7 +17,8 @@ from .constants import PLUGIN_NAME
 # per-module state that is not a setting and must not travel between installations
 TRANSIENT = {"news": ("items", "fetchedAt", "lastAttempt", "error", "channel", "notified"),
              "battery": ("fullOnce", "history"),
-             "profiles": ("perfBaseline",)}
+             "profiles": ("perfBaseline",),
+             "operating_mode": ("baseline", "tdpWritten", "gpuWritten")}
 NAME = re.compile(r"^ally-companion-\d{8}-\d{6}\.json$")
 MAX_SIZE = 1 << 20
 

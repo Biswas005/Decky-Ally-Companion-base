@@ -10,6 +10,13 @@ default profile, so a watcher loads ours again after a restart of InputPlumber o
 of the controller (sleep with MCU power saving, the gyro module's Deck emulation).
 
 "Back grip" leaves a button to Steam Input (L4/R4), where each game can map it on its own.
+
+The same profile remaps the Armoury Crate button (left of the screen), which InputPlumber reads as
+Keyboard (short press; its default profile opens the on-screen keyboard) and LeftPaddle2 (long press,
+L5 in Steam). Like on Windows, where a short press opens Command Center and a long press Armoury
+Crate SE, it can open Ally Companion's Quick Access panel and its settings page: the profile maps the
+press to F23 or F24 on InputPlumber's virtual keyboard, the backend reads that key (keywatch.py) and
+the frontend opens the panel.
 """
 from __future__ import annotations
 
@@ -20,7 +27,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from .. import dbus, device, miniyaml
+from .. import dbus, device, keywatch, miniyaml
 from ..constants import INPUTPLUMBER_BUS
 from ..log import logger
 from ..module import Module, cancel_task
@@ -30,7 +37,8 @@ COMPOSITE_PATH = re.compile(r"/org/shadowblip/InputPlumber/CompositeDevice\d+")
 DEFAULT_PROFILE = "/usr/share/inputplumber/profiles/default.yaml"
 PROFILE_NAME = "Ally Companion back buttons"
 BOARDS = ("RC73YA", "RC73XA", "RC72LA")
-SOURCES = {"left": "LeftPaddle1", "right": "RightPaddle1"}
+SOURCES = {"left": "LeftPaddle1", "right": "RightPaddle1", "acShort": "Keyboard", "acLong": "LeftPaddle2"}
+SIDES = ("left", "right", "acShort", "acLong")
 WATCH_S = 30.0
 RESUME_DELAYS_S = (3.0, 8.0)
 PATH_CACHE_S = 60.0
@@ -61,6 +69,25 @@ ACTIONS: Dict[str, Tuple[str, Optional[List[Dict[str, Any]]]]] = {
     "mute": ("Mute", [_key("KeyMute")]),
     "disabled": ("Nothing (ignore presses)", []),
 }
+
+# Armoury Crate button: what it can do; "default" keeps the earlier profile's mapping (InputPlumber's
+# default: short press = on-screen keyboard, long press = L5 in Steam Input)
+OPEN_KEYS = {"panel": keywatch.KEY_F23, "page": keywatch.KEY_F24}
+AC_ACTIONS: Dict[str, Tuple[str, Optional[List[Dict[str, Any]]]]] = {
+    "default": ("Default (short: keyboard, long: L5)", None),
+    "panel": ("Open Ally Companion (Quick Access)", [_key("KeyF23")]),
+    "page": ("Open Ally Companion settings page", [_key("KeyF24")]),
+    **{k: v for k, v in ACTIONS.items() if k not in ("grip",)},
+}
+
+
+def actions_for(side: str) -> Dict[str, Tuple[str, Optional[List[Dict[str, Any]]]]]:
+    return AC_ACTIONS if side.startswith("ac") else ACTIONS
+
+
+def passthrough(side: str) -> str:
+    """The action that leaves a button as it was."""
+    return "default" if side.startswith("ac") else "grip"
 
 # InputPlumber's own default profile, for when neither the loaded profile nor the file can be read
 BUILTIN_DEFAULT: Dict[str, Any] = {
@@ -104,9 +131,12 @@ def source_button(mapping: Dict[str, Any]) -> Optional[str]:
     return gp.get("button") if isinstance(gp, dict) and isinstance(gp.get("button"), str) else None
 
 
-def build_profile(base: Dict[str, Any], left: str, right: str) -> Dict[str, Any]:
-    """The base profile with our mappings for the rear buttons in place of any it had."""
-    ours = {side: ACTIONS[action][1] for side, action in (("left", left), ("right", right))}
+def build_profile(base: Dict[str, Any], left: str, right: str, ac_short: str = "default",
+                  ac_long: str = "default") -> Dict[str, Any]:
+    """The base profile with our mappings for the rear buttons and the Armoury Crate button in place
+    of any it had."""
+    chosen = {"left": left, "right": right, "acShort": ac_short, "acLong": ac_long}
+    ours = {side: actions_for(side)[action][1] for side, action in chosen.items()}
     taken = {SOURCES[side] for side, targets in ours.items() if targets is not None}
     mapping = [m for m in base.get("mapping") or [] if source_button(m) not in taken]
     for side, targets in ours.items():
@@ -114,22 +144,27 @@ def build_profile(base: Dict[str, Any], left: str, right: str) -> Dict[str, Any]
             mapping.append({"name": f"{PROFILE_NAME}: {side}", "source_event": _btn(SOURCES[side]),
                             "target_events": targets})
     out: Dict[str, Any] = {"version": 1, "kind": "DeviceProfile", "name": PROFILE_NAME,
-                           "description": f"Rear buttons by Ally Companion on top of {base.get('name') or 'the default profile'}",
+                           "description": f"Buttons by Ally Companion on top of {base.get('name') or 'the default profile'}",
                            "mapping": mapping}
     if isinstance(base.get("target_devices"), list):
         out["target_devices"] = base["target_devices"]
     return out
 
 
-def clean_action(v: Any, fallback: str) -> str:
-    return v if isinstance(v, str) and v in ACTIONS else fallback
+def clean_action(v: Any, fallback: str, side: str = "left") -> str:
+    return v if isinstance(v, str) and v in actions_for(side) else fallback
+
+
+def nothing_to_remap(cfg: Dict[str, Any]) -> bool:
+    return all(cfg.get(side, passthrough(side)) == passthrough(side) for side in SIDES)
 
 
 class BackButtons(Module):
     id = "back_buttons"
-    title = "Back buttons"
+    title = "Back and Armoury Crate buttons"
     toggle = True
-    defaults: Dict[str, Any] = {"enabled": False, "left": "screenshot", "right": "qam", "base": None, "basePath": ""}
+    defaults: Dict[str, Any] = {"enabled": False, "left": "grip", "right": "grip", "acShort": "default",
+                                "acLong": "default", "base": None, "basePath": ""}
 
     def __init__(self) -> None:
         super().__init__()
@@ -137,18 +172,42 @@ class BackButtons(Module):
         self._profile_cache: Tuple[float, Optional[str]] = (0.0, None)
         self._watch_task: Optional[asyncio.Task] = None
         self._resume_task: Optional[asyncio.Task] = None
+        self._keys = keywatch.KeyWatch({code: action for action, code in OPEN_KEYS.items()}, self._on_open_key)
 
     def normalize(self, cfg: Dict[str, Any]) -> None:
-        cfg["left"] = clean_action(cfg.get("left"), self.defaults["left"])
-        cfg["right"] = clean_action(cfg.get("right"), self.defaults["right"])
+        for side in SIDES:
+            cfg[side] = clean_action(cfg.get(side), self.defaults[side], side)
         cfg["base"] = cfg.get("base") if valid_profile(cfg.get("base")) else None
         cfg["basePath"] = cfg.get("basePath") if isinstance(cfg.get("basePath"), str) else ""
 
     def set_options(self, opts: Dict[str, Any]) -> bool:
-        values = {k: opts[k] for k in ("left", "right") if k in opts and clean_action(opts[k], "") == opts[k]}
+        values = {k: opts[k] for k in SIDES if k in opts and clean_action(opts[k], "", k) == opts[k]}
         if values:
             self.update_cfg(values)
         return bool(values)
+
+    async def change_options(self, opts: Dict[str, Any]) -> None:
+        await super().change_options(opts)
+        self._sync_keys()
+
+    async def set_enabled(self, on: bool) -> None:
+        await super().set_enabled(on)
+        self._sync_keys()
+
+    # ------------------------------------------------------------- Armoury Crate button
+    def opens_plugin(self) -> bool:
+        return self.enabled and any(self.cfg.get(s) in OPEN_KEYS for s in ("acShort", "acLong"))
+
+    def _sync_keys(self) -> None:
+        if self.opens_plugin() and self.supported()[0]:
+            self._keys.start()
+        else:
+            self._keys.stop()
+
+    async def _on_open_key(self, action: str) -> None:
+        logger.info("[back_buttons] Armoury Crate button: open %s", action)
+        if self.ctx:
+            await self.ctx.emit("ac_button", {"action": action})
 
     def supported(self) -> Tuple[bool, str]:
         if device.board() not in BOARDS:
@@ -215,14 +274,15 @@ class BackButtons(Module):
     def _apply_sync(self) -> None:
         if self.composite() is None:
             raise RuntimeError("InputPlumber's controller device not found")
-        left, right = self.cfg.get("left", "grip"), self.cfg.get("right", "grip")
+        chosen = {side: self.cfg.get(side, passthrough(side)) for side in SIDES}
         base, base_path = self._base()
         self.update_cfg({"base": base, "basePath": base_path})
-        if left == "grip" and right == "grip":
+        if nothing_to_remap(self.cfg):
             self._revert_sync()
             return
-        self._call("LoadProfileFromYaml", json.dumps(build_profile(base, left, right)))
-        logger.info("[back_buttons] left: %s, right: %s", left, right)
+        self._call("LoadProfileFromYaml", json.dumps(build_profile(base, chosen["left"], chosen["right"],
+                                                                   chosen["acShort"], chosen["acLong"])))
+        logger.info("[back_buttons] %s", ", ".join(f"{k}: {v}" for k, v in chosen.items()))
 
     def _revert_sync(self) -> None:
         if self.composite() is None or self.profile_name(fresh=True) != PROFILE_NAME:
@@ -238,8 +298,7 @@ class BackButtons(Module):
 
     # ------------------------------------------------------------- module interface
     def is_applied(self) -> bool:
-        both_grip = self.cfg.get("left") == "grip" and self.cfg.get("right") == "grip"
-        return both_grip or self.profile_name() == PROFILE_NAME
+        return nothing_to_remap(self.cfg) or self.profile_name() == PROFILE_NAME
 
     async def apply(self) -> None:
         async with self._lock:
@@ -251,21 +310,31 @@ class BackButtons(Module):
 
     def details(self) -> Dict[str, Any]:
         return {"left": self.cfg.get("left"), "right": self.cfg.get("right"),
+                "acShort": self.cfg.get("acShort"), "acLong": self.cfg.get("acLong"),
                 "actions": [{"id": k, "label": v[0]} for k, v in ACTIONS.items()],
-                "profile": self.profile_name(), "found": self.composite() is not None}
+                "acActions": [{"id": k, "label": v[0]} for k, v in AC_ACTIONS.items()],
+                "profile": self.profile_name(), "found": self.composite() is not None,
+                "opensPlugin": self.opens_plugin(), "keyboardFound": self._keys.found,
+                "keyboardDevices": keywatch.find_devices() if self.opens_plugin() else [],
+                "acPresses": self._keys.presses}
 
     async def start(self) -> None:
         await self.reapply_if_enabled()
         self._watch_task = asyncio.get_running_loop().create_task(self._watch())
+        self._sync_keys()
 
     async def stop(self) -> None:
         await cancel_task(self._watch_task)
         await cancel_task(self._resume_task)
+        self._keys.stop()
+
+    def unload(self) -> None:
+        self._keys.stop()
 
     async def _check(self) -> None:
         if not self.enabled or not self.supported()[0]:
             return
-        if self.cfg.get("left") == "grip" and self.cfg.get("right") == "grip":
+        if nothing_to_remap(self.cfg):
             return
         name = await asyncio.to_thread(self.profile_name, True)
         if name is not None and name != PROFILE_NAME:

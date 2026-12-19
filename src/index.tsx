@@ -1,6 +1,7 @@
 import { definePlugin, routerHook } from "@decky/api";
 import { staticClasses } from "@decky/ui";
 import { FaGamepad } from "react-icons/fa";
+import { startAcButton, stopAcButton } from "./acButton";
 import { startAppWatcher, stopAppWatcher } from "./appWatcher";
 import { QuickAccess, selectCurrentPanel } from "./components/QuickAccess";
 import { stopLayoutPatch, syncLayoutPatch } from "./layoutPatch";
@@ -16,6 +17,7 @@ export default definePlugin(() => {
   // The UI half of the gamepad layout module lives in Steam's process: follow the switch.
   const unsubscribe = store.subscribe(() => void syncLayoutPatch());
   connectEvents();
+  startAcButton();
   startAppWatcher();
   addSettingsEntry();
   // after an update: once Decky has this bundle in its list (it loads a fresh install twice, ~2 s apart)
@@ -30,6 +32,7 @@ export default definePlugin(() => {
       unsubscribe();
       removeSettingsEntry();
       stopAppWatcher();
+      stopAcButton();
       stopLayoutPatch();
       disconnectEvents();
       routerHook.removeRoute(ROUTE);

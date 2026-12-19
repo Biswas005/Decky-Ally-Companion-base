@@ -4,12 +4,14 @@ import { useEffect, useState } from "react";
 import { appName } from "../appWatcher";
 import { installUpdate } from "../backend";
 import { useDebounced } from "../hooks/useDebounced";
+import { useLive } from "../hooks/useLive";
 import { openPage } from "../navigation";
 import { warnings } from "../status";
 import { restartSteam } from "../steamRestart";
 import { mod, usePluginState } from "../store";
 import { t } from "../strings";
 import { FRONTEND_VERSION } from "../version";
+import { DisplaySection, GameEffectsSection, MonitorSection, OperatingModeSection, QuickSection } from "./CommandCenter";
 import { isActive } from "./ModuleRow";
 
 let reopenTried = false;
@@ -95,7 +97,22 @@ function LightBrightness() {
   );
 }
 
-// The sidebar holds only what changes during a game; everything else is in the fullscreen view.
+/** The Command Center sections; the sensors are polled only while the panel is open. */
+function CommandCenter() {
+  const live = useLive();
+  return (
+    <>
+      <OperatingModeSection />
+      <DisplaySection live={live} />
+      <GameEffectsSection />
+      <MonitorSection live={live} />
+      <QuickSection />
+    </>
+  );
+}
+
+// The sidebar is the Command Center: everything Armoury Crate's Command Center has, plus sound and lighting;
+// everything else is in the fullscreen view.
 export function QuickAccess() {
   const { state, error, refresh, unloaded } = usePluginState();
   const [busy, setBusy] = useState(false);
@@ -144,28 +161,33 @@ export function QuickAccess() {
   };
 
   return (
-    <PanelSection>
-      <PanelSectionRow>
-        <Field label={state.device.model ?? t.unsupported} description={w.length ? w.join(" · ") : t.allGood}
-          focusable onActivate={() => openPage("overview")} />
-      </PanelSectionRow>
-      {restartPending && (
+    <>
+      <PanelSection>
         <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => void restartSteam()}>Restart Steam to apply</ButtonItem>
+          <Field label={state.device.model ?? t.unsupported} description={w.length ? w.join(" · ") : t.allGood}
+            focusable onActivate={() => openPage("overview")} />
         </PanelSectionRow>
-      )}
-      <Sound />
-      <LightBrightness />
-      {state.update.updateAvailable && state.update.latestVersion && (
+        {restartPending && (
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={() => void restartSteam()}>Restart Steam to apply</ButtonItem>
+          </PanelSectionRow>
+        )}
+        {state.update.updateAvailable && state.update.latestVersion && (
+          <PanelSectionRow>
+            <ButtonItem layout="below" disabled={busy} onClick={() => void onUpdate()}>
+              {t.updateTo(state.update.latestVersion)}
+            </ButtonItem>
+          </PanelSectionRow>
+        )}
+      </PanelSection>
+      <CommandCenter />
+      <PanelSection title="Sound and lighting">
+        <Sound />
+        <LightBrightness />
         <PanelSectionRow>
-          <ButtonItem layout="below" disabled={busy} onClick={() => void onUpdate()}>
-            {t.updateTo(state.update.latestVersion)}
-          </ButtonItem>
+          <ButtonItem layout="below" onClick={() => openPage("overview")}>{t.allSettings}</ButtonItem>
         </PanelSectionRow>
-      )}
-      <PanelSectionRow>
-        <ButtonItem layout="below" onClick={() => openPage("overview")}>{t.allSettings}</ButtonItem>
-      </PanelSectionRow>
-    </PanelSection>
+      </PanelSection>
+    </>
   );
 }

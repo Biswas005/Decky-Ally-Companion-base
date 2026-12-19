@@ -93,6 +93,15 @@ audio setup from scratch (ASUS download, venv, 15 presets) finishes in about 30 
 
 ## Open
 
+- **0.10.0 on an RC73YA (fork)**: not verified on hardware yet. To check: which platform profiles the
+  firmware offers (`quiet balanced performance` expected) and that Silent/Turbo change the power
+  draw; Manual TDP through `power1_cap`/`power2_cap` (the draw follows the slider; the watchdog does
+  not fight Steam's slider when Manual is off); the GPU clock through steamos-manager; Steam's perf
+  store field names in the installed Steam (refresh rate, frame limit, VRR, scaling, overlay);
+  brightness; the Armoury Crate button sending F23/F24 through "InputPlumber Keyboard" (the
+  keyboard target exists on SteamOS) and opening the panel in game and in the library; the VRAM
+  options (whether apu_mem exists on this board, and its sizes).
+
 - **0.9.0 on an RC73YA (fork)**: not verified on hardware yet. To check: GE-Proton install from
   the Graphics page (the `z: -> /` link is kept), detection of a ProtonUp-Qt install, back button
   shortcuts (InputPlumber accepts the JSON profile; the watcher after sleep), travel mode (no wake
@@ -124,4 +133,6 @@ audio setup from scratch (ASUS download, venv, 15 presets) finishes in about 30 
 - **Software ring animations (fork)**: a chase or wave would need a stream of MCU writes several
   times a second (battery, and the flash behind `5A B5` is not meant for that). Duality uses the
   MCU's own per-zone static colours.
-- **TDP**: Steam shows it for the Ally through steamos-manager (performance profile only).
+- **TDP**: Steam shows it for the Ally through steamos-manager (performance profile only). The fork
+  sets it too, from the Command Center panel (Manual mode), because the person asked for every
+  Armoury Crate control in one place.

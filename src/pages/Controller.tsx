@@ -125,21 +125,32 @@ function Layout({ m }: { m: ModuleStatus<GamepadLayoutDetails> }) {
 function BackButtons({ m }: { m: ModuleStatus<BackButtonsDetails> }) {
   const d = m.details;
   const options = (d.actions ?? []).map((a) => ({ data: a.id, label: a.label }));
+  const acOptions = (d.acActions ?? []).map((a) => ({ data: a.id, label: a.label }));
   const usable = isActive(m);
   return (
     <DialogControlsSection>
-      <DialogControlsSectionHeader>Back buttons</DialogControlsSectionHeader>
-      <ModuleToggle m={m} label="Shortcuts on the back buttons"
-        description="Like Armoury Crate's M1/M2: works in every game and in Steam. Off: the buttons are Steam Input's back grips again."
+      <DialogControlsSectionHeader>Back buttons and Armoury Crate button</DialogControlsSectionHeader>
+      <ModuleToggle m={m} label="Remap the buttons"
+        description="Like Armoury Crate's M1/M2 and Command Center button: works in every game and in Steam. Off: every button does what it did before."
         onChange={(on) => void mod.enable("back_buttons", on)} />
       {usable && m.enabled && (
         <>
+          <DropdownItem label="Armoury Crate button (short press)" rgOptions={acOptions} selectedOption={d.acShort}
+            description={d.acShort === "panel" ? "Opens Ally Companion in Quick Access, like Command Center on Windows." : undefined}
+            onChange={(o) => void mod.options("back_buttons", { acShort: o.data })} />
+          <DropdownItem label="Armoury Crate button (long press)" rgOptions={acOptions} selectedOption={d.acLong}
+            description={d.acLong === "page" ? "Opens Ally Companion's settings page, like Armoury Crate SE on Windows." : undefined}
+            onChange={(o) => void mod.options("back_buttons", { acLong: o.data })} />
+          {d.opensPlugin && (
+            <InfoField label="Button listener"
+              value={d.keyboardFound ? `ready${d.acPresses ? `, ${d.acPresses} presses so far` : ""}` : "InputPlumber's virtual keyboard not found yet"} />
+          )}
           <DropdownItem label="Left back button" rgOptions={options} selectedOption={d.left}
             onChange={(o) => void mod.options("back_buttons", { left: o.data })} />
           <DropdownItem label="Right back button" rgOptions={options} selectedOption={d.right}
             onChange={(o) => void mod.options("back_buttons", { right: o.data })} />
           <Field focusable label="How it works"
-            description="InputPlumber, which reads the controller, remaps the buttons before Steam sees them. Nothing is written to disk; with a button on Back grip, each game can still map it in Steam Input." />
+            description="InputPlumber, which reads the controller, remaps the buttons before Steam sees them. Nothing is written to disk; with a back button on Back grip, each game can still map it in Steam Input. The Armoury Crate button sends F23 (panel) or F24 (page), which Ally Companion listens for; games ignore those keys." />
         </>
       )}
     </DialogControlsSection>

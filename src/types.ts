@@ -110,8 +110,22 @@ export interface LightingValues { mode: string; color: string; color2: string; b
 export interface LightingDetails extends LightingValues {
   enabled: boolean; chargeOverlay: boolean; shown: string; override: boolean; suppressed?: boolean; brightnessRaw: number | null; intensity: string | null;
 }
+export type OperatingModeId = "auto" | "silent" | "performance" | "turbo" | "manual";
+export interface OperatingModeValues { mode: OperatingModeId; tdp?: number; boost?: number; gpuClock?: number }
+export interface TdpInfo {
+  backend: "" | "armoury" | "hwmon" | "steamos-manager"; min: number; max: number; boostMax: number;
+  now: number | null; boostNow: number | null; sm: boolean;
+}
+export interface GpuClockInfo { backend: "" | "steamos-manager" | "sysfs"; min: number; max: number; level: string | null; now: number | null }
+export interface VramInfo { current: number; options: { value: number; label: string }[]; pendingReboot: boolean }
+export interface OperatingModeDetails {
+  mode: OperatingModeId; tdp: number; boost: number; gpuClock: number; effective: OperatingModeValues; override: boolean;
+  modes: { id: OperatingModeId; label: string; available: boolean }[]; profile: string | null; profiles: string[];
+  profileVia: string; tdpInfo: TdpInfo; gpu: GpuClockInfo; vram: VramInfo | null; how: string; rewrites: number;
+}
+export interface QuickDetails { airplane: boolean; wifi: boolean | null; bluetooth: boolean | null; hardBlocked: boolean; micMuted: boolean | null }
 export interface GameProfile {
-  name?: string; lighting?: Partial<LightingValues>; vibration?: { left: number; right: number };
+  name?: string; mode?: OperatingModeValues; lighting?: Partial<LightingValues>; vibration?: { left: number; right: number };
   cpuBoost?: { boost: boolean }; fan?: { curve: FanCurve }; performance?: { profile: string };
 }
 export interface ProfilesDetails {
@@ -138,7 +152,9 @@ export interface NewsDetails {
 }
 
 export interface BackButtonsDetails {
-  left: string; right: string; actions: { id: string; label: string }[]; profile: string | null; found: boolean;
+  left: string; right: string; acShort: string; acLong: string; actions: { id: string; label: string }[];
+  acActions: { id: string; label: string }[]; profile: string | null; found: boolean; opensPlugin: boolean;
+  keyboardFound: boolean; keyboardDevices: string[]; acPresses: number;
 }
 export interface StickResult { x: number; y: number; offsetPct: number; noisePct: number; verdict: "fine" | "slight" | "drift" }
 export interface SticksDetails {
@@ -149,8 +165,9 @@ export interface TravelDetails { wakeup: Record<string, string>; mcuPowersave: b
 
 export interface ModuleDetails {
   audio: AudioDetails; mic: MicDetails; headphones: HeadphonesDetails; vibration: VibrationDetails; gyro: GyroDetails;
-  gamepad_layout: GamepadLayoutDetails; back_buttons: BackButtonsDetails; sticks: SticksDetails; cpu_boost: CpuBoostDetails;
-  fan: FanDetails; battery: BatteryDetails; travel: TravelDetails;
+  gamepad_layout: GamepadLayoutDetails; back_buttons: BackButtonsDetails; sticks: SticksDetails;
+  operating_mode: OperatingModeDetails; cpu_boost: CpuBoostDetails; fan: FanDetails; battery: BatteryDetails; travel: TravelDetails;
+  quick: QuickDetails;
   lighting: LightingDetails; profiles: ProfilesDetails; graphics: GraphicsDetails; news: NewsDetails;
 }
 export type ModuleId = keyof ModuleDetails;
@@ -204,10 +221,12 @@ export interface UiPatchResult {
 
 export interface LiveValues {
   cpu: { boost: boolean; avgMHz: number | null; maxMHz: number | null; capMHz: number | null; hwMaxMHz: number | null;
-    cores: number; overCap: number; tempC: number | null };
-  gpu: { tempC: number | null; clockMHz: number | null; busyPct: number | null; apuW: number | null };
+    cores: number; overCap: number; tempC: number | null; busyPct?: number | null };
+  gpu: { tempC: number | null; clockMHz: number | null; busyPct: number | null; apuW: number | null; capW?: number | null };
   fansRpm: (number | null)[];
   battery: { capacity: number | null; status: string | null; powerW: number | null };
   platformProfile: string | null;
+  backlightPct?: number | null;
+  externalDisplay?: boolean;
   pptW: (number | null)[];
 }

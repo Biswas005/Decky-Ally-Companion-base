@@ -7,7 +7,9 @@ import { InfoField, isActive, ModuleToggle } from "../components/ModuleRow";
 import { useDebounced } from "../hooks/useDebounced";
 import { batteryPower, useLive } from "../hooks/useLive";
 import { mod, useModule } from "../store";
-import type { BatteryDetails, CapTest, CpuBoostDetails, FanDetails, GameEstimate, HealthSample, ModuleStatus, SleepDrain, TravelDetails } from "../types";
+import { confirm } from "../steamRestart";
+import type { BatteryDetails, CapTest, CpuBoostDetails, FanDetails, GameEstimate, HealthSample, ModuleStatus, OperatingModeDetails, SleepDrain,
+  TravelDetails } from "../types";
 
 const hm = (h: number) => `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, "0")} m`;
 
@@ -39,6 +41,77 @@ function CapTestRows({ d }: { d: Partial<CpuBoostDetails> }) {
   );
 }
 
+
+const BACKEND_TEXT: Record<string, string> = {
+  armoury: "asus-armoury firmware attributes (SPL / SPPT / FPPT)",
+  hwmon: "amdgpu power caps (sustained / boost)",
+  "steamos-manager": "steamos-manager (Steam's TDP limit)",
+};
+
+/** Armoury Crate's operating modes, with the manual limits and the VRAM size. */
+function OperatingMode({ m }: { m: ModuleStatus<OperatingModeDetails> }) {
+  const d = m.details;
+  const ti = d.tdpInfo;
+  const [tdp, setTdp] = useState<number>(d.tdp ?? 15);
+  const [boost, setBoost] = useState<number>(Math.max(d.boost ?? 0, d.tdp ?? 15));
+  const [gpu, setGpu] = useState<number>(d.gpuClock ?? 0);
+  useEffect(() => setTdp(d.tdp ?? 15), [d.tdp]);
+  useEffect(() => setBoost(Math.max(d.boost ?? 0, d.tdp ?? 15)), [d.boost, d.tdp]);
+  useEffect(() => setGpu(d.gpuClock ?? 0), [d.gpuClock]);
+  const sendTdp = useDebounced((v: number) => void mod.options("operating_mode", { tdp: v }));
+  const sendBoost = useDebounced((v: number) => void mod.options("operating_mode", { boost: v <= (d.tdp ?? 0) ? 0 : v }));
+  const sendGpu = useDebounced((v: number) => void mod.options("operating_mode", { gpuClock: v }));
+  const modes = (d.modes ?? []).filter((x) => x.available);
+  const vram = d.vram;
+  const setVram = async (value: number, label: string) => {
+    if (!(await confirm("VRAM size", `Set the graphics memory to ${label}? It takes effect after a restart of the handheld.`, "Set"))) return;
+    void mod.action("operating_mode", "set_vram", { value });
+  };
+  if (!isActive(m)) {
+    return (
+      <DialogControlsSection>
+        <DialogControlsSectionHeader>Operating mode</DialogControlsSectionHeader>
+        <Field focusable label="Not available" description={m.message} />
+      </DialogControlsSection>
+    );
+  }
+  return (
+    <DialogControlsSection>
+      <DialogControlsSectionHeader>Operating mode</DialogControlsSectionHeader>
+      <DropdownItem label="Mode" rgOptions={modes.map((x) => ({ data: x.id, label: x.label }))} selectedOption={d.mode}
+        description={d.override ? `A game profile runs now: ${m.message}. This is the setting outside it.`
+          : "Like Armoury Crate: Silent, Performance and Turbo use the firmware's own profiles; Manual sets the power limits. Also in the Quick Access panel."}
+        onChange={(o) => void mod.options("operating_mode", { mode: o.data })} />
+      {d.mode === "manual" && ti?.backend && (
+        <>
+          <SliderField label="TDP (sustained power)" value={tdp} min={ti.min || 1} max={ti.max || 30} step={1} showValue valueSuffix=" W"
+            description={`Range ${ti.min}–${ti.max} W on this handheld, written to ${BACKEND_TEXT[ti.backend] ?? ti.backend}.`}
+            onChange={(v) => { setTdp(v); sendTdp(v); }} />
+          {ti.backend !== "steamos-manager" && (ti.boostMax || 0) > (ti.min || 0) && (
+            <SliderField label="Boost (short bursts)" value={Math.max(boost, tdp)} min={ti.min || 1} max={ti.boostMax} step={1} showValue
+              valueSuffix=" W" description="At or below the TDP: the same as the TDP."
+              onChange={(v) => { setBoost(v); sendBoost(v); }} />
+          )}
+          {d.gpu?.backend && (
+            <SliderField label="GPU clock" value={gpu} min={0} max={d.gpu.max} step={50} showValue
+              valueSuffix={gpu ? " MHz" : " (automatic)"}
+              description={`0: the driver picks the clock. Fixed: ${d.gpu.min}–${d.gpu.max} MHz.`}
+              onChange={(v) => { const x = v && v < d.gpu!.min ? d.gpu!.min : v; setGpu(x); sendGpu(x); }} />
+          )}
+        </>
+      )}
+      <InfoField label="Platform profile" value={[d.profile, d.profileVia ? `via ${d.profileVia}` : null].filter(Boolean).join(" ")} />
+      <InfoField label="Power limit now" value={ti?.now != null ? `${ti.now} W${ti.boostNow != null && ti.boostNow !== ti.now ? `, boost ${ti.boostNow} W` : ""}` : null} />
+      {!!d.rewrites && <InfoField label="Limit written again" value={`${d.rewrites} times (something else changed it)`} />}
+      {vram && (
+        <DropdownItem label="VRAM (graphics memory)" rgOptions={vram.options.map((o) => ({ data: o.value, label: o.label }))}
+          selectedOption={vram.current}
+          description={vram.pendingReboot ? "Changed: restart the handheld to use the new size." : "Memory reserved for the GPU. More helps some games, leaves less for the system. Needs a restart."}
+          onChange={(o) => void setVram(o.data, String(o.label))} />
+      )}
+    </DialogControlsSection>
+  );
+}
 
 function CpuBoost({ m }: { m: ModuleStatus<CpuBoostDetails> }) {
   const d = m.details;
@@ -235,12 +308,14 @@ function Travel({ m }: { m: ModuleStatus<TravelDetails> }) {
 }
 
 export function Power() {
+  const om = useModule("operating_mode");
   const cpu = useModule("cpu_boost");
   const fan = useModule("fan");
   const bat = useModule("battery");
   const travel = useModule("travel");
   return (
     <DialogBody>
+      {om && om.supported && <OperatingMode m={om} />}
       {cpu && <CpuBoost m={cpu} />}
       {fan && <Fan m={fan} />}
       {bat && <Battery m={bat} />}

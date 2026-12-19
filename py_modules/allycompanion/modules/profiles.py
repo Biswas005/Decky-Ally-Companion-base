@@ -1,15 +1,16 @@
-"""Game profiles: per-game lighting, vibration strength, performance profile, CPU boost and fan curve.
+"""Game profiles: per-game operating mode, lighting, vibration strength, performance profile, CPU boost and fan curve.
 
 Each entry holds optional parts. When the game starts, the parts go to the matching modules as
-overrides (lighting, vibration, cpu_boost, fan); when it ends, the overrides are cleared. The
+overrides (operating_mode, lighting, vibration, cpu_boost, fan); when it ends, the overrides are
+cleared, like Armoury Crate's game profiles switch the operating mode per game. The
 performance profile is set through steamos-manager: Steam keeps a single global platform profile,
 so the one active at game start is restored when the game ends. Per-game speaker presets stay
 with the audio module (its perApp list), which the UI shows next to these. Every part is checked
 like the module's own setting when it is stored, whether it comes from the UI or a file.
 
-"Battery saver" fills a game's profile in one step: the most frugal performance profile that
-steamos-manager offers, CPU boost off, the rings off and grip vibration at 50 %. Frame limit,
-refresh rate and TDP stay with Steam's own per-game settings, which the page points to.
+"Battery saver" fills a game's profile in one step: Silent mode (or else the most frugal performance
+profile that steamos-manager offers), CPU boost off, the rings off and grip vibration at 50 %. Frame
+limit and refresh rate stay with Steam's own per-game settings, which the panel sets.
 """
 from __future__ import annotations
 
@@ -23,10 +24,12 @@ from ..log import logger
 from ..module import Module
 from .fan import sanitize as sanitize_curve
 from .lighting import clean_values as clean_light
+from .operating_mode import clean_values as clean_mode
 from .vibration import clamp
 
 # part name -> module that takes it as an override
-OVERRIDES = {"lighting": "lighting", "vibration": "vibration", "cpuBoost": "cpu_boost", "fan": "fan"}
+OVERRIDES = {"mode": "operating_mode", "lighting": "lighting", "vibration": "vibration", "cpuBoost": "cpu_boost",
+             "fan": "fan"}
 PARTS = (*OVERRIDES, "performance")
 PERF_IFACE = f"{STEAMOS_MANAGER_BUS}.PerformanceProfile1"
 APP_ID = re.compile(r"^\d{1,20}$")
@@ -46,6 +49,8 @@ def clean_part(part: str, values: Any) -> Optional[Dict[str, Any]]:
     """One part of a game profile, checked like the module's own setting; None: not usable."""
     if not isinstance(values, dict):
         return None
+    if part == "mode":
+        return clean_mode(values)
     if part == "lighting":
         return clean_light(values) or None
     if part == "vibration":
@@ -139,7 +144,8 @@ class Profiles(Module):
             except Exception:  # noqa: BLE001
                 logger.exception("[profiles] %s override failed", part)
         try:
-            await self._performance((entry or {}).get("performance"))
+            # an operating mode in the profile picks the platform profile itself
+            await self._performance(None if (entry or {}).get("mode") else (entry or {}).get("performance"))
         except Exception:  # noqa: BLE001
             logger.exception("[profiles] performance profile failed")
 
@@ -199,8 +205,13 @@ class Profiles(Module):
 
         await asyncio.to_thread(self.details)  # fills the list of performance profiles
         parts: Dict[str, Any] = {}
+        om = mods.get("operating_mode")
+        silent = usable("operating_mode") and any(
+            m["id"] == "silent" and m["available"] for m in (await asyncio.to_thread(om.details)).get("modes", []))  # type: ignore[union-attr]
         prof = saver_profile(self._perf_profiles)
-        if prof:
+        if silent:
+            parts["mode"] = {"mode": "silent"}
+        elif prof:
             parts["performance"] = {"profile": prof}
         if usable("cpu_boost"):
             parts["cpuBoost"] = {"boost": False}

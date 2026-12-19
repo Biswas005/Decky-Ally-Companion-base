@@ -2,9 +2,10 @@ import { ButtonItem, DialogBody, DialogControlsSection, DialogControlsSectionHea
 import { useEffect, useState } from "react";
 import { appName } from "../appWatcher";
 import { useDebounced } from "../hooks/useDebounced";
+import { colorOptions, frameGenState, MULTIPLIERS, vkbasaltState, withFrameGen, withVkbasalt } from "../gameFx";
 import {
-  compatTools, FRAMEGEN_VARS, FSR4_VAR, fsr4Tools, getVar, hasVar, isFsr4Tool, readCompatTool, readLaunchOptions, readResolution,
-  setCompatTool, setResolution, SHARPEN_VARS, withoutVars, withVars, writeLaunchOptions,
+  compatTools, FSR4_VAR, fsr4Tools, hasVar, isFsr4Tool, readCompatTool, readLaunchOptions, readResolution, RESOLUTIONS,
+  setCompatTool, setResolution, withoutVars, withVars, writeLaunchOptions,
 } from "../launchOptions";
 import { confirm, restartSteam } from "../steamRestart";
 import { mod, useModule, usePluginState } from "../store";
@@ -15,13 +16,13 @@ interface Row { name: string; where: string }
 
 const STEAM_OWN: Row[] = [
   { name: "FSR 1 / Radeon Super Resolution (RSR), NIS",
-    where: "Quick Access → Performance → Scaling filter. Set the game below 1080p to use it; the sharpness slider is there too." },
+    where: "Ally Companion's Quick Access panel → Display → Scaling filter (Steam's own setting). Set the game below 1080p to use it; the sharpness slider is there too." },
   { name: "Radeon Chill / frame rate target",
-    where: "Quick Access → Performance → Framerate limit and refresh rate (60–120 Hz)." },
-  { name: "Integer scaling, half rate shading, TDP",
-    where: "Quick Access → Performance. Steam saves them per game with \"Use per-game profile\"." },
+    where: "Ally Companion's Quick Access panel → Display → Frame limit and refresh rate (Steam's own settings, saved per game by Steam)." },
+  { name: "Integer scaling, TDP",
+    where: "Ally Companion's Quick Access panel: Scaling mode, and Operating mode → Manual for the TDP." },
   { name: "Performance overlay and recording",
-    where: "Quick Access → Performance → Overlay level, and Steam Game Recording." },
+    where: "Ally Companion's Quick Access panel → Display → Performance overlay, and Steam Game Recording." },
 ];
 
 const NOT_POSSIBLE: Row[] = [
@@ -32,10 +33,14 @@ const NOT_POSSIBLE: Row[] = [
 ];
 
 const ARMOURY: Row[] = [
-  { name: "Operating modes (Silent, Performance, Turbo)",
-    where: "Steam's performance profiles and TDP limit; per game under Game profiles here." },
-  { name: "Back buttons as shortcuts",
-    where: "Controller page: screenshot, Quick Access, Steam menu, keyboard and more on each back button. Per-game mapping stays in Steam Input." },
+  { name: "Command Center",
+    where: "Ally Companion's Quick Access panel: operating mode, manual TDP, resolution, refresh rate, frame limit, brightness, scaling, overlay, live monitor and quick switches. The Armoury Crate button opens it (Controller page)." },
+  { name: "Operating modes (Silent, Performance, Turbo, Manual)",
+    where: "Quick Access panel and Power & battery page; per game under Game profiles here or with \"Only for this game\" in the panel." },
+  { name: "Back buttons and Armoury Crate button",
+    where: "Controller page: screenshot, Quick Access, Steam menu, keyboard and more on each back button; the Armoury Crate button opens Ally Companion (short press: panel, long press: settings page). Per-game mapping stays in Steam Input." },
+  { name: "VRAM (UMA frame buffer)",
+    where: "Power & battery page → Operating mode, where the firmware offers it (asus-armoury apu_mem). Needs a reboot." },
   { name: "Gyro, stick deadzones, trigger ranges",
     where: "Steam Input per game. The gyro fix on the Controller page makes Steam read the axes the right way." },
   { name: "GameVisual colour modes",
@@ -132,32 +137,6 @@ function Tools({ m }: { m: ModuleStatus<GraphicsDetails> }) {
 }
 
 // ------------------------------------------------------------------ per game
-const RESOLUTIONS = [
-  { data: "Default", label: "Screen resolution (default)" },
-  { data: "2560x1440", label: "2560 × 1440 (VSR-style, 1.33×)" },
-  { data: "3840x2160", label: "3840 × 2160 (VSR-style, 2×)" },
-];
-const MULTIPLIERS = [{ data: 0, label: "Off" }, { data: 2, label: "2× (60 → 120 fps)" }, { data: 3, label: "3×" }, { data: 4, label: "4×" }];
-
-const COLOR_LABELS: Record<string, string> = {
-  "": "Native (off)", vivid: "Vivid: richer colours", warm: "Warm: lower colour temperature",
-  cool: "Cool: higher colour temperature", cinema: "Cinema: softer, film-like", esports: "eSports: brighter shadows",
-};
-
-function colorOptions(modes?: string[]) {
-  return ["", ...(modes ?? [])].map((m) => ({ data: m, label: COLOR_LABELS[m] ?? m }));
-}
-
-/** Sharpening and colour mode of a game, from the vkBasalt config its launch options name. */
-function vkbasaltState(opts: string, confs: Record<string, { plain?: string; cas: string }>): { sharpen: boolean; mode: string } {
-  const file = getVar(opts, "VKBASALT_CONFIG_FILE");
-  if (!hasVar(opts, "ENABLE_VKBASALT")) return { sharpen: false, mode: "" };
-  for (const [mode, c] of Object.entries(confs)) {
-    if (file && c.cas === file) return { sharpen: true, mode };
-    if (file && c.plain === file) return { sharpen: false, mode };
-  }
-  return { sharpen: true, mode: "" };  // a config of the user's own: shown as sharpening on
-}
 
 function useGameIds(): string[] {
   const s = usePluginState().state;
@@ -202,26 +181,16 @@ function ThisGame({ g }: { g: GraphicsDetails }) {
   const t = g.tools ?? {};
   const lsfgReady = !!t.lsfg?.installed && !!t.lsfg?.lossless?.branchOk;
   const vkbReady = !!t.vkbasalt?.installed;
-  const mult = opts ? Number(getVar(opts, "LSFGVK_MULTIPLIER") ?? 0) : 0;
-  const perf = opts ? getVar(opts, "LSFGVK_PERFORMANCE_MODE") === "1" : false;
+  const { mult, perf } = frameGenState(opts);
   const confs = g.vkbasaltConfs ?? { "": { cas: g.vkbasaltConf } };
   const vkb = opts ? vkbasaltState(opts, confs) : { sharpen: false, mode: "" };
   const sharpOn = vkb.sharpen;
   const setVkb = (sharpen: boolean, mode: string) => {
-    if (opts == null) return;
-    const conf = confs[mode] ?? confs[""];
-    const file = sharpen || !mode ? conf.cas : conf.plain;
-    if ((!sharpen && !mode) || !file) return setOpts(withoutVars(opts, SHARPEN_VARS));
-    setOpts(withVars(withoutVars(opts, SHARPEN_VARS), { ENABLE_VKBASALT: "1", VKBASALT_CONFIG_FILE: file }));
+    if (opts != null) setOpts(withVkbasalt(opts, confs, sharpen, mode));
   };
   const fsr4 = opts ? hasVar(opts, FSR4_VAR) : false;
   const frameGen = (n: number, perfMode: boolean) => {
-    if (opts == null) return;
-    if (!n) return setOpts(withoutVars(opts, FRAMEGEN_VARS));
-    setOpts(withVars(withoutVars(opts, FRAMEGEN_VARS), {
-      LSFGVK_ENV: "1", LSFGVK_MULTIPLIER: String(n), ...(perfMode ? { LSFGVK_PERFORMANCE_MODE: "1" } : {}),
-      ENABLE_GAMESCOPE_WSI: "0", DXVK_HDR: "0",
-    }));
+    if (opts != null) setOpts(withFrameGen(opts, n, perfMode));
   };
   return (
     <DialogControlsSection>

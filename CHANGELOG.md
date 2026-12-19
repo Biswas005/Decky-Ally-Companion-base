@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.10.0 (2026-12-19, fork)
+
+The Quick Access panel is now a Command Center like Armoury Crate's, and the Armoury Crate button
+opens it.
+
+- Operating mode: Silent, Performance, Turbo (the firmware's quiet, balanced and performance
+  profiles, with its own power limits and fan behaviour) and Manual: your own TDP (sustained), boost
+  limit and a fixed GPU clock, written again when something else changes them (Steam's slider, a
+  charger event, sleep). "Steam decides" changes nothing and puts back what was there before. On
+  the ROG Xbox Ally the limits go to the amdgpu power caps within the board's 4–20 W (the range
+  steamos-manager uses); on the Ally X and Xbox Ally X to asus-armoury's SPL/SPPT/FPPT; with one
+  value, through steamos-manager so Steam's own slider shows it. Per game too ("Only for this game"
+  in the panel, or Game profiles); Battery saver now picks Silent.
+- Display, from the panel: brightness, the running game's resolution (Steam's override list plus
+  1440p/4K VSR-style), refresh rate, frame limit, VRR, low latency, scaling mode (integer, fit,
+  fill, stretch), scaling filter (FSR/RSR, NIS, linear, pixel) and its sharpness, performance
+  overlay level. These are Steam's own settings, set through the same store its Performance tab
+  uses, so Steam shows the same values and saves them per game.
+- The running game's effects in the panel: frame generation (lsfg-vk), sharpening and colour mode
+  (vkBasalt), from the next start.
+- Real-time monitor: CPU and GPU load, clock and temperature, APU power and the limit, battery,
+  fans.
+- Quick settings: airplane mode, Wi-Fi, Bluetooth (rfkill), microphone mute, lighting, travel
+  mode, 80 % battery care, CPU boost.
+- Armoury Crate button: short press opens Ally Companion in Quick Access, long press its settings
+  page (like Command Center and Armoury Crate SE on Windows). The button's InputPlumber mapping
+  sends F23/F24, which the backend reads from InputPlumber's virtual keyboard without grabbing it.
+  One switch in the panel; both presses can also be set to the back button actions or left as they
+  were (Controller page).
+- VRAM size (asus-armoury apu_mem) on the Power & battery page where the firmware offers it; needs
+  a reboot.
+- Hardware check: platform profiles, power limit interface, InputPlumber's virtual keyboard.
+- Back button defaults are now "Back grip" (nothing remapped until chosen).
+
 ## 0.9.1 (2026-12-19, fork)
 
 - Back buttons showed "status check failed: 'tuple' object is not callable" (found on the device):

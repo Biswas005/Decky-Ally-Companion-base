@@ -6,7 +6,7 @@ import { isActive } from "../components/ModuleRow";
 import { useDebounced } from "../hooks/useDebounced";
 import { confirm } from "../steamRestart";
 import { mod, usePluginState } from "../store";
-import type { AudioDetails, GameProfile, PerAppPreset } from "../types";
+import type { AudioDetails, GameProfile, OperatingModeValues, PerAppPreset } from "../types";
 import { presetLabel } from "./Audio";
 import { MODES, pickColor, Swatch } from "./Lighting";
 
@@ -18,6 +18,7 @@ function summary(e: GameProfile | undefined, audioEntry: PerAppPreset | undefine
   if (audioEntry) parts.push(`sound ${presetLabel(audioDetails, audioEntry)}`);
   if (e?.lighting) parts.push(`light ${e.lighting.mode}${e.lighting.color ? ` ${e.lighting.color}` : ""}`);
   if (e?.vibration) parts.push(`vibration ${e.vibration.left} %`);
+  if (e?.mode) parts.push(e.mode.mode === "manual" ? `manual ${e.mode.tdp} W` : e.mode.mode);
   if (e?.performance) parts.push(e.performance.profile);
   if (e?.cpuBoost) parts.push(`boost ${e.cpuBoost.boost ? "on" : "off"}`);
   if (e?.fan) parts.push("own fan curve");
@@ -30,19 +31,47 @@ const BOOST = [
   { data: "on", label: "On (faster)" },
 ];
 
-/** Performance profile, CPU boost and fan curve while this game runs. */
+/** Operating mode (with the manual TDP) while this game runs. */
+function GameMode({ entry, set }: { entry: GameProfile; set: (part: string, values: unknown) => void }) {
+  const om = usePluginState().state?.modules.operating_mode;
+  const d = om?.details;
+  const own: OperatingModeValues | undefined = entry.mode;
+  const [tdp, setTdp] = useState<number>(own?.tdp ?? d?.tdp ?? 15);
+  useEffect(() => setTdp(own?.tdp ?? d?.tdp ?? 15), [own?.tdp, d?.tdp]);
+  const sendTdp = useDebounced((v: number) => set("mode", { ...own, mode: "manual", tdp: v }));
+  if (!om || !d || !isActive(om)) return null;
+  const ti = d.tdpInfo;
+  const options = [{ data: "default", label: "As set in the panel" },
+    ...(d.modes ?? []).filter((x) => x.available).map((x) => ({ data: x.id, label: x.label }))];
+  return (
+    <>
+      <DropdownItem label="Operating mode" rgOptions={options} selectedOption={own?.mode ?? "default"}
+        description="Switches when the game starts and back when it ends, like Armoury Crate's game profiles."
+        onChange={(o) => set("mode", o.data === "default" ? null : { mode: o.data, tdp, boost: own?.boost ?? 0, gpuClock: own?.gpuClock ?? 0 })} />
+      {own?.mode === "manual" && ti?.backend && (
+        <SliderField label="TDP" value={tdp} min={ti.min || 1} max={ti.max || 30} step={1} showValue valueSuffix=" W"
+          onChange={(v) => { setTdp(v); sendTdp(v); }} />
+      )}
+    </>
+  );
+}
+
+/** Operating mode, CPU boost and fan curve while this game runs. */
 function Performance({ appId, entry, set }: { appId: string; entry: GameProfile; set: (part: string, values: unknown) => void }) {
   const s = usePluginState().state;
   const prof = s?.modules.profiles;
   const boost = s?.modules.cpu_boost;
   const fan = s?.modules.fan;
-  const profiles: string[] = prof?.details.performanceProfiles ?? [];
+  const om = s?.modules.operating_mode;
+  // the plain platform profile is only offered where the operating mode is not, or for profiles that have one
+  const profiles: string[] = om && isActive(om) && !entry.performance ? [] : prof?.details.performanceProfiles ?? [];
   const perf = entry.performance?.profile ?? "default";
   const boostSel = entry.cpuBoost ? (entry.cpuBoost.boost ? "on" : "off") : "default";
   const curve: Curve | null = entry.fan?.curve ?? fan?.details.curve ?? null;
   const floor = fan?.details.floorFromC ?? 85;
   return (
     <>
+      <GameMode entry={entry} set={set} />
       {profiles.length > 0 && (
         <DropdownItem label="Performance profile" rgOptions={[{ data: "default", label: "As set in Steam" },
           ...profiles.map((p) => ({ data: p, label: p }))]} selectedOption={perf}
@@ -133,8 +162,8 @@ function ThisGame({ appId }: { appId: string }) {
       <Performance appId={appId} entry={entry} set={set} />
       <ButtonItem layout="below" label="Battery saver"
         description={(est ? `Now: ${est.watts} W${est.leftH != null ? `, about ${est.leftH.toFixed(1)} h left` : ""}. ` : "")
-          + "Sets the most frugal performance profile, CPU boost off, lights off and vibration at 50 % for this game. "
-          + "Frame limit, refresh rate and TDP: Steam's Quick Access → Performance, saved per game there."}
+          + "Sets Silent mode, CPU boost off, lights off and vibration at 50 % for this game. "
+          + "Frame limit and refresh rate: the Display section of the Quick Access panel, which Steam saves per game."}
         onClick={() => void mod.action("profiles", "battery_saver", { appId, name })}>
         Apply battery saver to this game
       </ButtonItem>
@@ -162,7 +191,7 @@ export function Profiles() {
       {appId ? <ThisGame appId={appId} /> : (
         <DialogControlsSection>
           <Field focusable label="No game is running"
-            description="Start a game and open this page to give it its own lighting, vibration, performance profile, CPU boost and fan curve." />
+            description="Start a game and open this page to give it its own operating mode and TDP, lighting, vibration, CPU boost and fan curve." />
         </DialogControlsSection>
       )}
       <DialogControlsSection>

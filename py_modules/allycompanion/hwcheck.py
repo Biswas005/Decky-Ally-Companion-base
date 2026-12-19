@@ -126,7 +126,8 @@ def check_inputplumber() -> Dict[str, Any]:
     name = gyro.config_file()
     ok = name is not None and os.path.exists(gyro.stock_path())
     return _item("inputplumber", "InputPlumber device config", ok,
-                 name if ok else (f"{name} not found" if name else "no config known for this board"), "gyro fix, back buttons")
+                 name if ok else (f"{name} not found" if name else "no config known for this board"),
+                 "gyro fix, back buttons, Armoury Crate button")
 
 
 def check_gamepad() -> Dict[str, Any]:
@@ -141,6 +142,29 @@ def check_wakeup() -> Dict[str, Any]:
     states = travel.wakeup_states()
     return _item("wakeup", "Controller USB wakeup switch", bool(states),
                  ", ".join(f"{k}: {v}" for k, v in states.items()) or "controller USB device not found", "travel mode")
+
+
+def check_platform_profile() -> Dict[str, Any]:
+    from .modules import operating_mode as om  # late: module imports
+    choices = sysfs.read_str(sysfs.p(om.PROFILE_CHOICES))
+    return _item("profile", "Platform profiles", bool(choices), choices or "not offered by the firmware",
+                 "Silent / Performance / Turbo modes")
+
+
+def check_tdp() -> Dict[str, Any]:
+    from .modules import operating_mode as om  # late: module imports
+    info = om.tdp_info()
+    where = {"armoury": "asus-armoury SPL/SPPT/FPPT", "hwmon": "amdgpu power1_cap / power2_cap",
+             "steamos-manager": "steamos-manager TdpLimit1"}.get(info["backend"], "")
+    detail = f"{where}, {info['min']}–{info['max']} W" + (", Steam's slider in sync" if info.get("sm") else "") if where else "no power limit interface"
+    return _item("tdp", "Power limit (TDP)", bool(where), detail, "Manual mode")
+
+
+def check_ac_keyboard() -> Dict[str, Any]:
+    from . import keywatch
+    devs = keywatch.find_devices()
+    return _item("ackeys", "InputPlumber virtual keyboard", bool(devs), ", ".join(devs) or "not found (is InputPlumber running?)",
+                 "Armoury Crate button opens Ally Companion")
 
 
 def check_audio() -> Dict[str, Any]:
@@ -172,6 +196,9 @@ CHECKS = [
     (check_inputplumber, "inputplumber", "InputPlumber device config"),
     (check_gamepad, "gamepad", "Controller gamepad device"),
     (check_wakeup, "wakeup", "Controller USB wakeup switch"),
+    (check_platform_profile, "profile", "Platform profiles"),
+    (check_tdp, "tdp", "Power limit (TDP)"),
+    (check_ac_keyboard, "ackeys", "InputPlumber virtual keyboard"),
     (check_audio, "audio", "Speaker codec"),
     (check_rnnoise, "rnnoise", "Noise suppression plugin"),
 ]

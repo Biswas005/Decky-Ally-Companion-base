@@ -161,7 +161,7 @@ def test_back_buttons_load_on_top_and_put_the_earlier_profile_back(ip):
 
 
 def test_back_buttons_watcher_reloads_after_inputplumber_restarts(ip):
-    m = _module(back_buttons.BackButtons, {"enabled": True})
+    m = _module(back_buttons.BackButtons, {"enabled": True, "left": "screenshot", "right": "qam"})
     m.supported = lambda: (True, "")
     asyncio.run(m.apply())
     n = len(ip.loaded)

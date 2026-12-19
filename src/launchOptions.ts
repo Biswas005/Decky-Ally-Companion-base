@@ -119,3 +119,14 @@ export function setResolution(appId: string, resolution: string): void {
   if (!apps?.SetAppResolutionOverride) throw new Error("Steam's resolution API is not available");
   apps.SetAppResolutionOverride(parseInt(appId, 10), resolution);
 }
+
+/** Resolution overrides Steam takes for a game (its own list plus VSR-style sizes above the 1080p screen). */
+export const RESOLUTIONS = [
+  { data: "Default", label: "Steam's default" },
+  { data: "Native", label: "Native (1920 × 1080)" },
+  { data: "1600x900", label: "1600 × 900" },
+  { data: "1280x720", label: "1280 × 720" },
+  { data: "960x540", label: "960 × 540" },
+  { data: "2560x1440", label: "2560 × 1440 (VSR-style, 1.33×)" },
+  { data: "3840x2160", label: "3840 × 2160 (VSR-style, 2×)" },
+];
