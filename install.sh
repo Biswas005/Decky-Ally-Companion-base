@@ -6,8 +6,8 @@ set -euo pipefail
 PLUGIN_NAME="Ally Companion"
 REPO="Biswas005/Decky-Ally-Companion-base"
 # Release signing key, pinned here: the key and the verifier must not come from the zip they check.
-PUBKEY="untrusted comment: Ally Companion release signing key
-RWS38f5YBF9P5ORYDqf+/da56swXeggKz5y887jgbzyEA7OZvTB1o1DF"
+PUBKEY="untrusted comment: Ally Companion base release signing key
+RWQO2QrS2Ao/cDj5HC23XuPDlzT3/R1KfUoNlRiDp2fSjUJT5g67+W1F"
 RAW="https://raw.githubusercontent.com/$REPO/main/py_modules/allycompanion"
 if [ "$(id -u)" -ne 0 ]; then
   echo "Please run with sudo: sudo bash $0" >&2; exit 1
