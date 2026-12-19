@@ -93,6 +93,13 @@ audio setup from scratch (ASUS download, venv, 15 presets) finishes in about 30 
 
 ## Open
 
+- **0.9.0 on an RC73YA (fork)**: not verified on hardware yet. To check: GE-Proton install from
+  the Graphics page (the `z: -> /` link is kept), detection of a ProtonUp-Qt install, back button
+  shortcuts (InputPlumber accepts the JSON profile; the watcher after sleep), travel mode (no wake
+  from a button press in sleep; USB wakeup set again after resume), duality zone order (HHD's
+  numbering: 1, 2 left ring, 3, 4 right), the stick drift numbers at rest, colour modes in a
+  Proton game.
+
 - **0.5.0 on the devices**: checked on the RC73XA (SteamOS 3.9.2 beta, 2026-10-07): install through
   Decky with a local zip, all module states unchanged, jack switch found (`event13`; backend CPU
   1.67 % -> 0.09 % of a core), rebuilt shim patching the real steamclient.so, floored game fan curve
@@ -110,4 +117,11 @@ audio setup from scratch (ASUS download, venv, 15 presets) finishes in about 30 
   broken packet (no command byte, both sticks get the left curve), its deadzone store accepts 0..64
   while its own defaults are 100, and Steam Input already offers deadzones, outer rings, response
   curves and trigger ranges per game. Button remapping at MCU level would also confuse InputPlumber.
+- **Stick calibration (fork)**: hid_asus_ally has no calibration attribute and Armoury Crate's
+  calibration commands are undocumented; a wrong calibration is stored in the controller and
+  follows it into Windows. The Controller page measures drift read-only and suggests a Steam Input
+  deadzone instead.
+- **Software ring animations (fork)**: a chase or wave would need a stream of MCU writes several
+  times a second (battery, and the flash behind `5A B5` is not meant for that). Duality uses the
+  MCU's own per-zone static colours.
 - **TDP**: Steam shows it for the Ally through steamos-manager (performance profile only).

@@ -72,6 +72,32 @@ export async function compatTools(appId: string): Promise<{ strToolName: string;
   }
 }
 
+/** Compatibility tools with the FSR 4 upgrade: GE-Proton, proton-cachyos, Proton-EM (any installer). */
+export const FSR4_TOOL = /ge-?proton|proton-?ge|cachyos|proton-?em\b|^em-\d/i;
+
+export function isFsr4Tool(name: string | null | undefined): boolean {
+  return !!name && FSR4_TOOL.test(name);
+}
+
+function versionKey(name: string): number[] {
+  return (name.match(/\d+/g) ?? []).map(Number);
+}
+
+/** Steam's tools that can do FSR 4, GE-Proton first, newest first. */
+export function fsr4Tools<T extends { strToolName: string; strDisplayName: string }>(tools: T[]): T[] {
+  const kind = (t: T) => (/ge-?proton|proton-?ge/i.test(`${t.strToolName} ${t.strDisplayName}`) ? 0
+    : /cachyos/i.test(`${t.strToolName} ${t.strDisplayName}`) ? 1 : 2);
+  return tools.filter((t) => isFsr4Tool(t.strToolName) || isFsr4Tool(t.strDisplayName)).sort((a, b) => {
+    if (kind(a) !== kind(b)) return kind(a) - kind(b);
+    const va = versionKey(a.strToolName), vb = versionKey(b.strToolName);
+    for (let i = 0; i < Math.max(va.length, vb.length); i++) {
+      const d = (vb[i] ?? -1) - (va[i] ?? -1);
+      if (d) return d;
+    }
+    return 0;
+  });
+}
+
 export function setCompatTool(appId: string, tool: string): void {
   const apps = (globalThis as any).SteamClient?.Apps;
   if (!apps?.SpecifyCompatTool) throw new Error("Steam's compatibility tool API is not available");

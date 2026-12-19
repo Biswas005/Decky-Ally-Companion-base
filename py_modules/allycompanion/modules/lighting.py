@@ -10,6 +10,11 @@ Animated modes use the MCU's own effects: `5A B3 <zone> <mode> R G B <speed> <di
 then `5A B4` (apply) and `5A B5` (set), with the brightness level 0..3 from `5A BA C5 C4 <level>`.
 That packet layout is the one Handheld Daemon documents for the Ally.
 
+Duality gives each stick its own colour: the four MCU zones as Handheld Daemon numbers them
+(1, 2 the left ring, 3, 4 the right), each set to a static colour, brightness folded into the colour.
+
+Travel mode (another module) suppresses the lighting: the rings go dark until it ends.
+
 The battery mode colours the rings by charge level (red pulse below 15 %) and follows power
 supply events. "Show the charge while plugged in" switches any other mode to the battery display
 while a charger is connected and back when it is unplugged.
@@ -30,7 +35,8 @@ from .battery import BAT
 
 LED_DIR = "sys/class/leds/ally:rgb:joystick_rings"
 ZONES = 4
-MODES = ("off", "static", "breathing", "cycle", "rainbow", "battery")
+MODES = ("off", "static", "breathing", "cycle", "rainbow", "duality", "battery")
+DUALITY_ZONES = ((1, 0), (2, 0), (3, 1), (4, 1))  # MCU zone -> colour (0: left stick, 1: right stick)
 EC_MODES = {"static": 0x00, "breathing": 0x01, "cycle": 0x02, "rainbow": 0x03}
 SPEEDS = {"low": 0xE1, "medium": 0xEB, "high": 0xF5}
 LOW_BATTERY = 15
@@ -116,6 +122,7 @@ class Lighting(Module):
         self._override: Dict[str, Any] = {}  # per-game values from the profiles module
         self._shown = ""
         self._hw_lock = threading.Lock()  # one packet sequence to the MCU at a time, whichever thread
+        self._suppressed = False  # travel mode: rings dark
 
     # ------------------------------------------------------------- settings
     def normalize(self, cfg: Dict[str, Any]) -> None:
@@ -128,6 +135,8 @@ class Lighting(Module):
         out = {k: self.cfg.get(k, v) for k, v in self.defaults.items()}
         out.update(self._override)
         out["chargeOverlay"] = bool(self.cfg.get("chargeOverlay"))  # not a per-game value
+        if self._suppressed:
+            out["mode"], out["chargeOverlay"] = "off", False
         return out
 
     def battery_display(self, eff: Optional[Dict[str, Any]] = None) -> bool:
@@ -141,6 +150,12 @@ class Lighting(Module):
         if values:
             self.update_cfg(values)
         return bool(values)
+
+    async def set_suppressed(self, on: bool) -> None:
+        """Travel mode: rings dark while on, the chosen lighting back afterwards."""
+        if bool(on) != self._suppressed:
+            self._suppressed = bool(on)
+            await self.reapply_if_enabled()
 
     async def set_override(self, values: Optional[Dict[str, Any]]) -> None:
         """Per-game values (profiles module); None clears them."""
@@ -179,7 +194,7 @@ class Lighting(Module):
 
     def details(self) -> Dict[str, Any]:
         eff = self.effective()
-        return {**eff, "shown": self._shown, "override": bool(self._override),
+        return {**eff, "shown": self._shown, "override": bool(self._override), "suppressed": self._suppressed,
                 "brightnessRaw": sysfs.read_int(sysfs.p(f"{LED_DIR}/brightness")),
                 "intensity": sysfs.read_str(sysfs.p(f"{LED_DIR}/multi_intensity"))}
 
@@ -243,6 +258,20 @@ class Lighting(Module):
         ally_hid.send_raw(bytes([ally_hid.REPORT_ID, 0xB4]))
         ally_hid.send_raw(bytes([ally_hid.REPORT_ID, 0xB5]))
 
+    def _write_duality(self, left: Tuple[int, int, int], right: Tuple[int, int, int], brightness: int) -> None:
+        """Static colour per zone through the MCU; the driver's own copy goes black first so that its
+        restore after resume cannot repaint both rings in one colour."""
+        path = sysfs.p(f"{LED_DIR}/multi_intensity")
+        if sysfs.read_str(path) != " ".join(["0"] * ZONES):
+            sysfs.write_str(path, " ".join(["0"] * ZONES))
+        colors = (scale(left, brightness), scale(right, brightness))
+        ally_hid.send_raw(bytes([ally_hid.REPORT_ID, 0xBA, 0xC5, 0xC4, 3]))
+        for zone, side in DUALITY_ZONES:
+            ally_hid.send_raw(bytes([ally_hid.REPORT_ID, 0xB3, zone, EC_MODES["static"], *colors[side], SPEEDS["medium"],
+                                     0x00, 0x00, 0, 0, 0]))
+        ally_hid.send_raw(bytes([ally_hid.REPORT_ID, 0xB4]))
+        ally_hid.send_raw(bytes([ally_hid.REPORT_ID, 0xB5]))
+
     def _show(self, mode: str, rgb: Tuple[int, int, int], rgb2: Tuple[int, int, int], brightness: int, speed: str) -> None:
         # A cancelled caller leaves its thread running: the lock keeps two sequences from interleaving.
         with self._hw_lock:
@@ -250,6 +279,8 @@ class Lighting(Module):
                 self._write_static((0, 0, 0), 0)
             elif mode == "static":
                 self._write_static(rgb, brightness)
+            elif mode == "duality":
+                self._write_duality(rgb, rgb2, brightness)
             else:
                 self._write_ec(mode, rgb, rgb2, brightness, speed)
             shown = f"{mode} #{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x} {brightness}%"

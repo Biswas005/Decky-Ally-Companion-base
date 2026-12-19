@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 import { appName } from "../appWatcher";
 import { useDebounced } from "../hooks/useDebounced";
 import {
-  compatTools, FRAMEGEN_VARS, FSR4_VAR, getVar, hasVar, readCompatTool, readLaunchOptions, readResolution, setCompatTool,
-  setResolution, SHARPEN_VARS, withoutVars, withVars, writeLaunchOptions,
+  compatTools, FRAMEGEN_VARS, FSR4_VAR, fsr4Tools, getVar, hasVar, isFsr4Tool, readCompatTool, readLaunchOptions, readResolution,
+  setCompatTool, setResolution, SHARPEN_VARS, withoutVars, withVars, writeLaunchOptions,
 } from "../launchOptions";
 import { confirm, restartSteam } from "../steamRestart";
 import { mod, useModule, usePluginState } from "../store";
@@ -34,20 +34,20 @@ const NOT_POSSIBLE: Row[] = [
 const ARMOURY: Row[] = [
   { name: "Operating modes (Silent, Performance, Turbo)",
     where: "Steam's performance profiles and TDP limit; per game under Game profiles here." },
-  { name: "Back buttons and button mapping",
-    where: "Steam Input: controller settings of each game, back grips L4/R4. Chords for screenshots and the overlay too." },
+  { name: "Back buttons as shortcuts",
+    where: "Controller page: screenshot, Quick Access, Steam menu, keyboard and more on each back button. Per-game mapping stays in Steam Input." },
   { name: "Gyro, stick deadzones, trigger ranges",
     where: "Steam Input per game. The gyro fix on the Controller page makes Steam read the axes the right way." },
   { name: "GameVisual colour modes",
-    where: "Steam Settings → Display → colour saturation and temperature." },
+    where: "Per game below: Vivid, Warm, Cool, Cinema and eSports. For every app at once: Steam Settings → Display → colour." },
   { name: "Lighting (Aura)",
-    where: "Lighting page: static, breathing, colour cycle, rainbow, battery level, charge display." },
+    where: "Lighting page: static, breathing, colour cycle, rainbow, duality (one colour per stick), battery level, charge display." },
   { name: "Battery care, 80 % limit, full charge",
     where: "Power & battery page: charge limit, charge to 100 % once, full charge every week." },
-  { name: "Travel mode / deeper sleep",
-    where: "Power & battery page: controller power saving in sleep. The sleep drain list shows what a sleep costs." },
-  { name: "Stick and trigger calibration",
-    where: "Not offered yet: the ASUS driver's calibration path is not safe to drive from here. Steam Input's deadzones cover small drift." },
+  { name: "Travel mode",
+    where: "Power & battery page: buttons no longer wake the handheld in a bag, the controller sleeps deeper and the lights go off." },
+  { name: "Stick calibration",
+    where: "Controller page: a drift check that measures both sticks at rest and suggests a Steam Input deadzone. Writing a new calibration to the controller is left to Armoury Crate on Windows: the Linux driver has no calibration interface and a wrong one would stay in the controller." },
 ];
 
 function Rows({ rows }: { rows: Row[] }) {
@@ -77,6 +77,13 @@ function ToolRow({ g, tool, label, installed, detail, description, removeArg }: 
   );
 }
 
+function geFound(ge: NonNullable<GraphicsDetails["tools"]["geproton"]>): string {
+  const tools = ge.tools ?? ge.versions.map((v) => ({ display: v, ours: true }));
+  if (!tools.length) return "Not found.";
+  const names = tools.slice(0, 4).map((t) => t.display).join(", ");
+  return `Found: ${names}${tools.length > 4 ? ` and ${tools.length - 4} more` : ""}.`;
+}
+
 function Tools({ m }: { m: ModuleStatus<GraphicsDetails> }) {
   const g = m.details as GraphicsDetails;
   const t = g.tools ?? {};
@@ -91,9 +98,12 @@ function Tools({ m }: { m: ModuleStatus<GraphicsDetails> }) {
       {m.message && m.state === "error" && <Field focusable label="Last install failed" description={m.message} />}
       {ge && (
         <ToolRow g={g} tool="geproton" label="GE-Proton" installed={false}
-          detail={ge.installed ? `Installed: ${ge.versions.join(", ")}.` : "Not installed."}
-          description={ge.installed ? "Install again to add the newest version. Restart Steam after installing so games can use it."
-            : "Needed for the FSR 4 upgrade. Restart Steam after installing."} />
+          detail={geFound(ge)}
+          description={ge.installed ? "Install adds the newest GE-Proton next to these. Restart Steam after installing so games can use it."
+            : "Needed for the FSR 4 upgrade (proton-cachyos or Proton-EM work too). Restart Steam after installing."} />
+      )}
+      {ge && !ge.installed && !!ge.searched?.length && (
+        <Field focusable label="Looked for GE-Proton in" description={ge.searched.join(", ")} />
       )}
       {ge?.installed && ge.versions.length > 1 && (
         <ToolRow g={g} tool="geproton" label={`Remove ${ge.versions[ge.versions.length - 1]}`} installed={true}
@@ -129,6 +139,26 @@ const RESOLUTIONS = [
 ];
 const MULTIPLIERS = [{ data: 0, label: "Off" }, { data: 2, label: "2× (60 → 120 fps)" }, { data: 3, label: "3×" }, { data: 4, label: "4×" }];
 
+const COLOR_LABELS: Record<string, string> = {
+  "": "Native (off)", vivid: "Vivid: richer colours", warm: "Warm: lower colour temperature",
+  cool: "Cool: higher colour temperature", cinema: "Cinema: softer, film-like", esports: "eSports: brighter shadows",
+};
+
+function colorOptions(modes?: string[]) {
+  return ["", ...(modes ?? [])].map((m) => ({ data: m, label: COLOR_LABELS[m] ?? m }));
+}
+
+/** Sharpening and colour mode of a game, from the vkBasalt config its launch options name. */
+function vkbasaltState(opts: string, confs: Record<string, { plain?: string; cas: string }>): { sharpen: boolean; mode: string } {
+  const file = getVar(opts, "VKBASALT_CONFIG_FILE");
+  if (!hasVar(opts, "ENABLE_VKBASALT")) return { sharpen: false, mode: "" };
+  for (const [mode, c] of Object.entries(confs)) {
+    if (file && c.cas === file) return { sharpen: true, mode };
+    if (file && c.plain === file) return { sharpen: false, mode };
+  }
+  return { sharpen: true, mode: "" };  // a config of the user's own: shown as sharpening on
+}
+
 function useGameIds(): string[] {
   const s = usePluginState().state;
   const running = s?.modules.profiles?.details.runningApp ?? null;
@@ -161,8 +191,8 @@ function ThisGame({ g }: { g: GraphicsDetails }) {
   }
   const opts = readLaunchOptions(appId);
   const tool = readCompatTool(appId) ?? "";
-  const geTools = tools.filter((x) => /^GE-Proton/i.test(x.strToolName));
-  const onGe = /^GE-Proton/i.test(tool);
+  const geTools = fsr4Tools(tools);
+  const onGe = isFsr4Tool(tool);
   const refresh = () => setTimeout(() => setTick((n) => n + 1), 400);
   const apply = (fn: () => void) => {
     try { fn(); setError(""); } catch (e) { setError(String(e)); }
@@ -174,7 +204,16 @@ function ThisGame({ g }: { g: GraphicsDetails }) {
   const vkbReady = !!t.vkbasalt?.installed;
   const mult = opts ? Number(getVar(opts, "LSFGVK_MULTIPLIER") ?? 0) : 0;
   const perf = opts ? getVar(opts, "LSFGVK_PERFORMANCE_MODE") === "1" : false;
-  const sharpOn = opts ? hasVar(opts, "ENABLE_VKBASALT") : false;
+  const confs = g.vkbasaltConfs ?? { "": { cas: g.vkbasaltConf } };
+  const vkb = opts ? vkbasaltState(opts, confs) : { sharpen: false, mode: "" };
+  const sharpOn = vkb.sharpen;
+  const setVkb = (sharpen: boolean, mode: string) => {
+    if (opts == null) return;
+    const conf = confs[mode] ?? confs[""];
+    const file = sharpen || !mode ? conf.cas : conf.plain;
+    if ((!sharpen && !mode) || !file) return setOpts(withoutVars(opts, SHARPEN_VARS));
+    setOpts(withVars(withoutVars(opts, SHARPEN_VARS), { ENABLE_VKBASALT: "1", VKBASALT_CONFIG_FILE: file }));
+  };
   const fsr4 = opts ? hasVar(opts, FSR4_VAR) : false;
   const frameGen = (n: number, perfMode: boolean) => {
     if (opts == null) return;
@@ -195,7 +234,8 @@ function ThisGame({ g }: { g: GraphicsDetails }) {
 
       <ToggleField label="Use GE-Proton" checked={onGe} disabled={!geTools.length && !onGe}
         description={geTools.length ? `Compatibility tool: ${onGe ? tool : tool || "Steam's default"}. Needed for FSR 4.`
-          : t.geproton?.installed ? "Restart Steam so it lists GE-Proton." : "Install GE-Proton above first."}
+          : t.geproton?.installed ? "GE-Proton is installed, but Steam has not listed it yet: press Restart Steam above."
+          : "Install GE-Proton above first."}
         onChange={(v) => apply(() => setCompatTool(appId, v ? geTools[0].strToolName : ""))} />
       <ToggleField label="FSR 4 upgrade" checked={fsr4} disabled={opts == null || (!fsr4 && !onGe)}
         description={"Swaps the game's FSR 3.1 or newer for FSR 4.1 (pick FSR in the game's graphics settings). "
@@ -216,9 +256,13 @@ function ThisGame({ g }: { g: GraphicsDetails }) {
       <ToggleField label="Sharpening (vkBasalt CAS)" checked={sharpOn} disabled={opts == null || (!vkbReady && !sharpOn)}
         description={vkbReady ? "Radeon Image Sharpening-style. Strength below, for every game that has it on. The Home key toggles it in game."
           : "Install vkBasalt above first."}
-        onChange={(v) => opts != null && setOpts(v
-          ? withVars(opts, { ENABLE_VKBASALT: "1", VKBASALT_CONFIG_FILE: g.vkbasaltConf })
-          : withoutVars(opts, SHARPEN_VARS))} />
+        onChange={(v) => setVkb(v, vkb.mode)} />
+
+      <DropdownItem label="Colour mode (GameVisual-style)" rgOptions={colorOptions(g.colorModes)} selectedOption={vkb.mode}
+        disabled={opts == null || (!vkbReady && !vkb.mode)}
+        description={vkbReady ? "A colour look for this game only, through vkBasalt like the sharpening. Vulkan and Proton games; the Home key toggles it in game."
+          : "Install vkBasalt above first."}
+        onChange={(o) => setVkb(sharpOn, o.data)} />
 
       <DropdownItem label="Render resolution" rgOptions={RESOLUTIONS} selectedOption={RESOLUTIONS.some((r) => r.data === res) ? res : "Default"}
         description="Above the screen's 1080p the game renders larger and is scaled down: sharper edges, like AMD Virtual Super Resolution, at a big performance cost. Experimental."

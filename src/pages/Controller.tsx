@@ -7,7 +7,7 @@ import { InfoField, isActive, ModuleToggle } from "../components/ModuleRow";
 import { useDebounced } from "../hooks/useDebounced";
 import { restartSteam, withSteamRestart } from "../steamRestart";
 import { mod, useModule } from "../store";
-import type { GamepadLayoutDetails, GyroDetails, ModuleStatus, VibrationDetails } from "../types";
+import type { BackButtonsDetails, GamepadLayoutDetails, GyroDetails, ModuleStatus, SticksDetails, VibrationDetails } from "../types";
 
 const GYRO_MODES = [
   { data: "simple", label: "Simple", description: "Right in regular games. In Valve's Source games (Portal 2, Half-Life 2) Yaw and Roll stay swapped." },
@@ -122,6 +122,67 @@ function Layout({ m }: { m: ModuleStatus<GamepadLayoutDetails> }) {
   );
 }
 
+function BackButtons({ m }: { m: ModuleStatus<BackButtonsDetails> }) {
+  const d = m.details;
+  const options = (d.actions ?? []).map((a) => ({ data: a.id, label: a.label }));
+  const usable = isActive(m);
+  return (
+    <DialogControlsSection>
+      <DialogControlsSectionHeader>Back buttons</DialogControlsSectionHeader>
+      <ModuleToggle m={m} label="Shortcuts on the back buttons"
+        description="Like Armoury Crate's M1/M2: works in every game and in Steam. Off: the buttons are Steam Input's back grips again."
+        onChange={(on) => void mod.enable("back_buttons", on)} />
+      {usable && m.enabled && (
+        <>
+          <DropdownItem label="Left back button" rgOptions={options} selectedOption={d.left}
+            onChange={(o) => void mod.options("back_buttons", { left: o.data })} />
+          <DropdownItem label="Right back button" rgOptions={options} selectedOption={d.right}
+            onChange={(o) => void mod.options("back_buttons", { right: o.data })} />
+          <Field focusable label="How it works"
+            description="InputPlumber, which reads the controller, remaps the buttons before Steam sees them. Nothing is written to disk; with a button on Back grip, each game can still map it in Steam Input." />
+        </>
+      )}
+    </DialogControlsSection>
+  );
+}
+
+const VERDICT: Record<string, string> = {
+  fine: "No drift worth a deadzone.",
+  slight: "Slight drift: a Steam Input deadzone hides it.",
+  drift: "Strong drift: a deadzone hides it in games; recalibrate in Armoury Crate on Windows or have the stick checked.",
+};
+
+function Sticks({ m }: { m: ModuleStatus<SticksDetails> }) {
+  const d = m.details;
+  const last = d.last;
+  const usable = isActive(m);
+  const stick = (name: string, r: { offsetPct: number; noisePct: number; x: number; y: number }) =>
+    `${name}: ${r.offsetPct} % off centre (x ${r.x}, y ${r.y}), jitter ${r.noisePct} %`;
+  return (
+    <DialogControlsSection>
+      <DialogControlsSectionHeader>Stick drift check</DialogControlsSectionHeader>
+      <ButtonItem layout="below" disabled={!usable || d.running}
+        description={usable ? "Put the handheld down and don't touch the sticks for two seconds. Only reads the sticks; nothing is changed."
+          : `Not available: ${m.message}`}
+        onClick={() => void mod.action("sticks", "check", {})}>
+        {d.running ? "Measuring… hands off the sticks" : "Check the sticks"}
+      </ButtonItem>
+      {last && (
+        <>
+          <Field focusable label={VERDICT[last.verdict] ?? last.verdict}
+            description={`${stick("Left", last.left)}. ${stick("Right", last.right)}.`} />
+          {last.deadzonePct > 0 && (
+            <Field focusable label={`Suggested deadzone: ${last.deadzonePct} %`}
+              description="In Steam: the game's controller settings → the stick → Deadzone → Inner deadzone. Set it in the template you use for all games to cover everything." />
+          )}
+        </>
+      )}
+      <Field focusable label="Why no calibration here"
+        description="Linux has no calibration interface for this controller, and a wrong calibration would be stored in the controller itself. Armoury Crate on Windows calibrates safely." />
+    </DialogControlsSection>
+  );
+}
+
 async function repair() {
   const r = await repairController();
   toaster.toast({ title: "Ally Companion", body: r.ok ? "Controller reconnected" : `Repair failed: ${r.error}` });
@@ -131,6 +192,8 @@ export function Controller() {
   const vib = useModule("vibration");
   const gyro = useModule("gyro");
   const layout = useModule("gamepad_layout");
+  const back = useModule("back_buttons");
+  const sticks = useModule("sticks");
   const pending = [gyro, layout].some((m) => m?.state === "restart_pending");
   return (
     <DialogBody>
@@ -144,6 +207,8 @@ export function Controller() {
       {vib && <Vibration m={vib} />}
       {gyro && <Gyro m={gyro} />}
       {layout && <Layout m={layout} />}
+      {back && back.supported && <BackButtons m={back} />}
+      {sticks && <Sticks m={sticks} />}
       <DialogControlsSection>
         <DialogControlsSectionHeader>Repair</DialogControlsSectionHeader>
         <ButtonItem layout="below" description="Restarts InputPlumber and sends vibration and lighting to the controller again. Use it when the controller hangs after sleep."
@@ -153,7 +218,7 @@ export function Controller() {
       </DialogControlsSection>
       <DialogControlsSection>
         <DialogControlsSectionHeader>Sticks and buttons</DialogControlsSectionHeader>
-        <InfoField label="Deadzones, response curves, remapping" value="Steam Input, per game" />
+        <InfoField label="Deadzones, response curves, per-game remapping" value="Steam Input, per game" />
       </DialogControlsSection>
     </DialogBody>
   );

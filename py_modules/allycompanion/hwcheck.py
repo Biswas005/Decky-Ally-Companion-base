@@ -126,7 +126,21 @@ def check_inputplumber() -> Dict[str, Any]:
     name = gyro.config_file()
     ok = name is not None and os.path.exists(gyro.stock_path())
     return _item("inputplumber", "InputPlumber device config", ok,
-                 name if ok else (f"{name} not found" if name else "no config known for this board"), "gyro fix")
+                 name if ok else (f"{name} not found" if name else "no config known for this board"), "gyro fix, back buttons")
+
+
+def check_gamepad() -> Dict[str, Any]:
+    from .modules import sticks  # late: module imports
+    node = sticks.find_gamepad()
+    return _item("gamepad", "Controller gamepad device", node is not None, node or "no event device with stick axes",
+                 "stick drift check")
+
+
+def check_wakeup() -> Dict[str, Any]:
+    from .modules import travel  # late: module imports
+    states = travel.wakeup_states()
+    return _item("wakeup", "Controller USB wakeup switch", bool(states),
+                 ", ".join(f"{k}: {v}" for k, v in states.items()) or "controller USB device not found", "travel mode")
 
 
 def check_audio() -> Dict[str, Any]:
@@ -156,6 +170,8 @@ CHECKS = [
     (check_battery, "battery", "Battery"),
     (check_armoury, "armoury", "ASUS firmware settings (asus-armoury)"),
     (check_inputplumber, "inputplumber", "InputPlumber device config"),
+    (check_gamepad, "gamepad", "Controller gamepad device"),
+    (check_wakeup, "wakeup", "Controller USB wakeup switch"),
     (check_audio, "audio", "Speaker codec"),
     (check_rnnoise, "rnnoise", "Noise suppression plugin"),
 ]

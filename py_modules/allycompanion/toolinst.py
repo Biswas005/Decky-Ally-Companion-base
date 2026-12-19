@@ -273,11 +273,86 @@ def vkbasalt_remove(home: str) -> dict:
     return vkbasalt_status(home)
 
 
+# Colour modes (GameVisual alternative): a 3D lookup table per mode for vkBasalt's lut effect.
+COLOR_MODES = ("vivid", "warm", "cool", "cinema", "esports")
+LUT_SIZE = 17
+
+
+def _luma(r: float, g: float, b: float) -> float:
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _saturate(rgb, amount: float):
+    y = _luma(*rgb)
+    return tuple(y + (c - y) * amount for c in rgb)
+
+
+def _contrast(c: float, amount: float) -> float:
+    return 0.5 + (c - 0.5) * amount
+
+
+def color_transform(mode: str, r: float, g: float, b: float):
+    """One colour of a mode, inputs and outputs in 0..1."""
+    if mode == "vivid":  # GameVisual Vivid: richer colours, a touch more contrast
+        out = tuple(_contrast(c, 1.06) for c in _saturate((r, g, b), 1.3))
+    elif mode == "warm":  # lower colour temperature: blue and some green down
+        out = (r, g * 0.97, b * 0.86)
+    elif mode == "cool":  # higher colour temperature: red and some green down
+        out = (r * 0.88, g * 0.96, b)
+    elif mode == "cinema":  # film-like: softer colours, gentle S-curve, slightly warm
+        sat = _saturate((r, g, b), 0.88)
+        curve = tuple(c + 0.35 * ((c * c * (3 - 2 * c)) - c) for c in (min(1.0, max(0.0, x)) for x in sat))
+        out = (curve[0], curve[1], curve[2] * 0.96)
+    elif mode == "esports":  # shadows lifted so enemies in the dark stand out, a bit more colour
+        lifted = tuple(max(0.0, c) ** 0.78 for c in (r, g, b))
+        out = _saturate(lifted, 1.12)
+    else:
+        out = (r, g, b)
+    return tuple(min(1.0, max(0.0, c)) for c in out)
+
+
+def cube_text(mode: str, size: int = LUT_SIZE) -> str:
+    """A .cube LUT as vkBasalt reads it: LUT_3D_SIZE, then one line per entry, red fastest."""
+    lines = [f"# Ally Companion colour mode: {mode}", f"LUT_3D_SIZE {size}"]
+    step = 1.0 / (size - 1)
+    for bi in range(size):
+        for gi in range(size):
+            for ri in range(size):
+                o = color_transform(mode, ri * step, gi * step, bi * step)
+                lines.append(f"{o[0]:.6f} {o[1]:.6f} {o[2]:.6f}")
+    return "\n".join(lines) + "\n"
+
+
+def vkbasalt_conf_dir(home: str) -> str:
+    return os.path.join(home, ".config", "vkBasalt")
+
+
+def vkbasalt_conf_path(home: str, sharpen: bool, mode: str = "") -> str:
+    """ally-companion.conf (sharpening), ally-companion-<mode>.conf, ally-companion-<mode>-cas.conf."""
+    name = "ally-companion" + (f"-{mode}" if mode else "") + ("-cas" if sharpen and mode else "")
+    return os.path.join(vkbasalt_conf_dir(home), name + ".conf")
+
+
 def write_vkbasalt_conf(home: str, sharpness: float) -> str:
-    path = os.path.join(home, ".config", "vkBasalt", "ally-companion.conf")
+    """Every combination of sharpening and colour mode, so a game's launch options only name a file."""
     s = max(0.0, min(1.0, float(sharpness)))
-    text = f"# Written by Ally Companion\neffects = cas\ncasSharpness = {s:.2f}\ntoggleKey = Home\n"
-    write_atomic(path, text.encode(), 0o644)
+    head = "# Written by Ally Companion\n"
+    cas = f"casSharpness = {s:.2f}\n"
+    path = vkbasalt_conf_path(home, True)
+    write_atomic(path, (head + "effects = cas\n" + cas + "toggleKey = Home\n").encode(), 0o644)
+    for mode in COLOR_MODES:
+        lut = os.path.join(vkbasalt_conf_dir(home), "luts", f"ally-companion-{mode}.cube")
+        text = cube_text(mode).encode()
+        try:
+            current = open(lut, "rb").read()
+        except OSError:
+            current = b""
+        if current != text:
+            write_atomic(lut, text, 0o644)
+        write_atomic(vkbasalt_conf_path(home, False, mode),
+                     (head + "effects = lut\n" + f"lutFile = {lut}\n" + "toggleKey = Home\n").encode(), 0o644)
+        write_atomic(vkbasalt_conf_path(home, True, mode),
+                     (head + "effects = cas:lut\n" + cas + f"lutFile = {lut}\n" + "toggleKey = Home\n").encode(), 0o644)
     return path
 
 
@@ -286,18 +361,133 @@ def compat_dir(home: str) -> str:
     return os.path.join(steam_root(home), "compatibilitytools.d")
 
 
+# Compatibility tools that carry the FSR 4 upgrade (PROTON_FSR4_UPGRADE): GE-Proton, proton-cachyos
+# and Proton-EM, whoever installed them (this plugin, ProtonUp-Qt, ProtonPlus, the distribution).
+FSR4_TOOL = re.compile(r"ge-?proton|proton-?ge|cachyos|proton-?em\b|^em-\d", re.I)
+
+
+def compat_dirs(home: str) -> list:
+    """Every compatibilitytools.d Steam reads, without duplicates, the one we install into first."""
+    cands = [compat_dir(home)]
+    for rel in (".steam/root", ".local/share/Steam", ".steam/steam", ".steam/debian-installation",
+                ".var/app/com.valvesoftware.Steam/data/Steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"):
+        cands.append(os.path.join(home, rel, "compatibilitytools.d"))
+    cands += ["/usr/share/steam/compatibilitytools.d", "/usr/local/share/steam/compatibilitytools.d"]
+    out, seen = [], set()
+    for d in cands:
+        real = os.path.realpath(d)
+        if real not in seen:
+            seen.add(real)
+            out.append(d)
+    return out
+
+
+def _vdf_tokens(text: str):
+    """Quoted strings and braces of a KeyValues file; // comments skipped."""
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j, buf = i + 1, []
+            while j < n and text[j] != '"':
+                if text[j] == "\\" and j + 1 < n:
+                    j += 1
+                buf.append(text[j])
+                j += 1
+            yield "".join(buf)
+            i = j + 1
+        elif c in "{}":
+            yield c
+            i += 1
+        elif text.startswith("//", i):
+            nl = text.find("\n", i)
+            i = n if nl < 0 else nl + 1
+        else:
+            i += 1
+
+
+def compat_tool_names(vdf_text: str) -> list:
+    """(internal name, display name) pairs of a compatibilitytool.vdf."""
+    toks = list(_vdf_tokens(vdf_text))
+    out = []
+    for k, tok in enumerate(toks):
+        if tok.lower() != "compat_tools" or k + 1 >= len(toks) or toks[k + 1] != "{":
+            continue
+        depth, j = 1, k + 2
+        while j < len(toks) and depth:
+            t = toks[j]
+            if t == "}":
+                depth -= 1
+            elif t == "{":
+                depth += 1
+            elif depth == 1 and j + 1 < len(toks) and toks[j + 1] == "{":
+                name, display, d2, m = t, t, 1, j + 2
+                while m < len(toks) and d2:
+                    if toks[m] == "{":
+                        d2 += 1
+                    elif toks[m] == "}":
+                        d2 -= 1
+                    elif d2 == 1 and toks[m].lower() == "display_name" and m + 1 < len(toks):
+                        display = toks[m + 1]
+                    m += 1
+                out.append((name, display))
+                j = m
+                continue
+            j += 1
+        break
+    return out
+
+
+def _version_key(name: str) -> list:
+    return [int(x) for x in re.findall(r"\d+", name)]
+
+
+def proton_tools(home: str) -> list:
+    """Installed compatibility tools that can do the FSR 4 upgrade, newest first within each kind."""
+    tools = []
+    for d in compat_dirs(home):
+        try:
+            entries = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for entry in entries:
+            path = os.path.join(d, entry)
+            if entry.startswith(".") or not os.path.isdir(path):
+                continue
+            names = []
+            try:
+                with open(os.path.join(path, "compatibilitytool.vdf"), encoding="utf-8", errors="replace") as f:
+                    names = compat_tool_names(f.read(65536))
+            except OSError:
+                pass
+            if not names and os.path.isfile(os.path.join(path, "proton")):
+                names = [(entry, entry)]
+            for name, display in names:
+                if not (FSR4_TOOL.search(name) or FSR4_TOOL.search(display) or FSR4_TOOL.search(entry)):
+                    continue
+                kind = "ge" if re.search(r"ge-?proton|proton-?ge", f"{name} {display} {entry}", re.I) else \
+                    "cachyos" if re.search(r"cachyos", f"{name} {display} {entry}", re.I) else "em"
+                tools.append({"name": name, "display": display, "dir": entry, "path": path, "kind": kind,
+                              "ours": os.path.realpath(d) == os.path.realpath(compat_dir(home)) and bool(GE_TAG.match(entry))})
+    order = {"ge": 0, "cachyos": 1, "em": 2}
+    tools.sort(key=lambda t: (order[t["kind"]], [-x for x in _version_key(t["name"])]))
+    return tools
+
+
 def ge_installed(home: str) -> list:
+    """GE-Proton releases in the folder this plugin installs into (what it may update or remove)."""
     d = compat_dir(home)
     try:
         names = [n for n in os.listdir(d) if GE_TAG.match(n) and os.path.isfile(os.path.join(d, n, "proton"))]
     except OSError:
         return []
-    return sorted(names, key=lambda n: [int(x) for x in re.findall(r"\d+", n)], reverse=True)
+    return sorted(names, key=_version_key, reverse=True)
 
 
 def ge_status(home: str) -> dict:
-    names = ge_installed(home)
-    return {"installed": bool(names), "versions": names}
+    tools = proton_tools(home)
+    return {"installed": bool(tools), "versions": ge_installed(home), "tools": tools,
+            "searched": compat_dirs(home), "installDir": compat_dir(home)}
 
 
 def ge_latest_tag() -> str:
@@ -305,8 +495,46 @@ def ge_latest_tag() -> str:
                         f"https://github.com/{GE_REPO}/releases/latest"], capture_output=True, text=True)
     m = re.search(r"/releases/tag/(GE-Proton\d+-\d+)$", r.stdout.strip())
     if not m:
-        raise RuntimeError("could not find the latest GE-Proton release")
+        raise RuntimeError("could not find the latest GE-Proton release" + (f" ({r.stderr.strip()[:120]})" if r.stderr.strip() else ""))
     return m.group(1)
+
+
+def check_ge_members(members, tag: str, strict: bool = True) -> None:
+    """Refuse an archive that could write outside its own folder.
+
+    Proton carries symbolic links that point outside itself on purpose (the template prefix's
+    dosdevices/z: -> /, like every Wine prefix), so a link's target is not checked: a link is only a
+    name on disk. What is refused is anything that would make the unpacking write elsewhere: names
+    outside <tag>/, "..", hard links to anything but an earlier file of the archive, device files
+    and, when `strict` (no tarfile "tar" filter to resolve paths while unpacking), a member below a
+    link or a name used twice.
+    """
+    seen, links, files = set(), set(), set()
+    for member in members:
+        name = member.name.rstrip("/")
+        parts = name.split("/")
+        if member.name.startswith("/") or parts[0] != tag or any(p in ("", ".", "..") for p in parts[1:]):
+            raise RuntimeError(f"unexpected path in GE-Proton archive: {member.name}")
+        if strict and name in seen and not member.isdir():
+            raise RuntimeError(f"unexpected duplicate in GE-Proton archive: {member.name}")
+        seen.add(name)
+        for i in range(1, len(parts) if strict else 0):
+            if "/".join(parts[:i]) in links:
+                raise RuntimeError(f"unexpected path below a link in GE-Proton archive: {member.name}")
+        if member.isdev() or member.isfifo():
+            raise RuntimeError("device file in GE-Proton archive")
+        if member.issym():
+            if "\0" in member.linkname:
+                raise RuntimeError(f"unexpected link in GE-Proton archive: {member.name}")
+            links.add(name)
+        elif member.islnk():
+            if member.linkname.rstrip("/") not in files:
+                raise RuntimeError(f"unexpected link in GE-Proton archive: {member.name}")
+            files.add(name)
+        elif member.isfile():
+            files.add(name)
+        elif not member.isdir():
+            raise RuntimeError(f"unexpected member type in GE-Proton archive: {member.name}")
 
 
 def ge_install(home: str) -> dict:
@@ -328,22 +556,19 @@ def ge_install(home: str) -> dict:
         out = os.path.join(tmp, "x")
         os.makedirs(out)
         with tarfile.open(arc, "r:gz") as t:
-            for member in t.getmembers():
-                parts = member.name.split("/")
-                if parts[0] != tag or ".." in parts or member.name.startswith("/"):
-                    raise RuntimeError(f"unexpected path in GE-Proton archive: {member.name}")
-                if member.islnk() or member.issym():
-                    # hard links name an archive path, symlinks a path relative to their directory
-                    base = "" if member.islnk() else os.path.dirname(member.name)
-                    target = os.path.normpath(os.path.join(base, member.linkname))
-                    if member.linkname.startswith("/") or not (target == tag or target.startswith(tag + "/")):
-                        raise RuntimeError(f"unexpected link in GE-Proton archive: {member.name}")
-                if member.isdev():
-                    raise RuntimeError("device file in GE-Proton archive")
-            if sys.version_info >= (3, 12):
-                t.extractall(out, filter="data")
+            members = t.getmembers()
+            has_filter = hasattr(tarfile, "tar_filter")
+            check_ge_members(members, tag, strict=not has_filter)
+            if has_filter:
+                # "tar" keeps Proton's links as they are but still refuses to write outside `out`;
+                # "data" would refuse the prefix's z: -> / link and fail every GE-Proton release
+                try:
+                    t.extractall(out, members=members, filter="tar")
+                except tarfile.FilterError as e:
+                    raise RuntimeError(f"unexpected path in GE-Proton archive: {e}") from None
             else:
-                t.extractall(out)  # every member checked above
+                t.extractall(out, members=members)  # every member checked above
+        os.remove(arc)
         os.replace(os.path.join(out, tag), os.path.join(dest_root, tag))
     return ge_status(home)
 

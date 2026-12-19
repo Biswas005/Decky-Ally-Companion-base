@@ -101,9 +101,16 @@ function ThisGame({ appId }: { appId: string }) {
           {l && (
             <>
               <DropdownItem label="Mode" rgOptions={LIGHT_MODES} selectedOption={l.mode ?? "static"} onChange={(o) => set("lighting", { ...l, mode: o.data })} />
-              {["static", "breathing", "cycle"].includes(l.mode ?? "static") && (
-                <ButtonItem layout="inline" label="Colour" onClick={() => pickColor("Colour", l.color ?? "#ffffff", (c) => set("lighting", { ...l, color: c }))}>
+              {["static", "breathing", "cycle", "duality"].includes(l.mode ?? "static") && (
+                <ButtonItem layout="inline" label={l.mode === "duality" ? "Left stick" : "Colour"}
+                  onClick={() => pickColor("Colour", l.color ?? "#ffffff", (c) => set("lighting", { ...l, color: c }))}>
                   <Swatch color={l.color ?? "#ffffff"} />
+                </ButtonItem>
+              )}
+              {l.mode === "duality" && (
+                <ButtonItem layout="inline" label="Right stick"
+                  onClick={() => pickColor("Right stick", l.color2 ?? "#000000", (c) => set("lighting", { ...l, color2: c }))}>
+                  <Swatch color={l.color2 ?? "#000000"} />
                 </ButtonItem>
               )}
               <SliderField label="Brightness" value={bright} min={0} max={100} step={5} showValue valueSuffix=" %"

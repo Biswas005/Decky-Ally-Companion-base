@@ -10,6 +10,7 @@ export const MODES = [
   { data: "breathing", label: "Breathing" },
   { data: "cycle", label: "Colour cycle" },
   { data: "rainbow", label: "Rainbow" },
+  { data: "duality", label: "Duality (one colour per stick)" },
   { data: "battery", label: "Battery level" },
   { data: "off", label: "Off" },
 ];
@@ -76,6 +77,9 @@ export function Lighting() {
         <DialogControlsSectionHeader>Joystick rings</DialogControlsSectionHeader>
         <ModuleToggle m={m} label="Control the lighting" description="Off: the rings keep whatever was set last."
           onChange={(v) => void mod.enable("lighting", v)} />
+        {on && d.suppressed && (
+          <Field focusable label="Travel mode is on" description="The rings stay dark until you turn travel mode off on the Power & battery page." />
+        )}
         {on && d.override && (
           // the game's values win: controls here would change the default and seem to do nothing
           <Field focusable label={`${game ? appName(game) : "The running game"} has its own lighting`}
@@ -85,14 +89,16 @@ export function Lighting() {
           <>
             <DropdownItem label="Mode" rgOptions={MODES} selectedOption={mode}
               onChange={(o) => void mod.options("lighting", { mode: o.data })} />
-            {["static", "breathing", "cycle"].includes(mode) && (
-              <ButtonItem layout="inline" label="Colour" onClick={() => pickColor("Colour", color, (c) => void mod.options("lighting", { color: c }))}>
+            {["static", "breathing", "cycle", "duality"].includes(mode) && (
+              <ButtonItem layout="inline" label={mode === "duality" ? "Left stick" : "Colour"}
+                onClick={() => pickColor(mode === "duality" ? "Left stick" : "Colour", color, (c) => void mod.options("lighting", { color: c }))}>
                 <Swatch color={color} />
               </ButtonItem>
             )}
-            {mode === "breathing" && (
-              <ButtonItem layout="inline" label="Second colour" description="Black: fade to dark"
-                onClick={() => pickColor("Second colour", color2, (c) => void mod.options("lighting", { color2: c }))}>
+            {(mode === "breathing" || mode === "duality") && (
+              <ButtonItem layout="inline" label={mode === "duality" ? "Right stick" : "Second colour"}
+                description={mode === "duality" ? undefined : "Black: fade to dark"}
+                onClick={() => pickColor(mode === "duality" ? "Right stick" : "Second colour", color2, (c) => void mod.options("lighting", { color2: c }))}>
                 <Swatch color={color2} />
               </ButtonItem>
             )}
@@ -102,7 +108,7 @@ export function Lighting() {
             )}
             {mode !== "off" && (
               <SliderField label="Brightness" value={brightness} min={0} max={100} step={5} showValue valueSuffix=" %"
-                description={mode === "static" ? undefined : "Effects know four levels only."}
+                description={mode === "static" || mode === "duality" ? undefined : "Effects know four levels only."}
                 onChange={(v) => { setBrightness(v); sendBrightness(v); }} />
             )}
           </>

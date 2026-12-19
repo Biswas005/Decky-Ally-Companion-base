@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.9.0 (2026-12-19, fork)
+
+Fixes:
+
+- GE-Proton failed to install from the Graphics page: every Proton release carries a link to `/`
+  in its template prefix (`default_pfx/dosdevices/z:`), which the archive check refused. Links
+  are now kept as they are; what is refused is anything that would write outside the new folder
+  (Python's "tar" extraction filter, plus the archive checks where it is missing).
+- GE-Proton installed by ProtonUp-Qt, ProtonPlus or the distribution was not shown: every
+  `compatibilitytools.d` Steam reads is searched (native and Flatpak Steam, `/usr/share/steam`),
+  tools are named from their `compatibilitytool.vdf`, and proton-cachyos and Proton-EM count as
+  FSR 4 capable too. The per-game switch matches Steam's tool list by internal or display name.
+  When nothing is found the page lists the folders it searched.
+
+New:
+
+- Controller: shortcuts on the two back buttons (Armoury Crate's M1/M2): screenshot, Quick Access
+  menu, Steam menu, on-screen keyboard, View, Menu, volume up/down, mute, or nothing. An
+  InputPlumber profile loaded over D-Bus on top of the current one, in memory only; a watcher
+  loads it again after InputPlumber restarts or the controller re-enumerates. "Back grip" leaves a
+  button to Steam Input.
+- Controller: stick drift check. Reads both sticks at rest (read-only) and suggests a Steam Input
+  deadzone. No calibration is written: Linux has no calibration interface for this controller
+  and a wrong one would stay in the controller.
+- Power & battery: travel mode. The controller can no longer wake the handheld (USB wakeup off,
+  set again after every re-enumeration), MCU power saving on, rings dark; everything goes back
+  when it is turned off.
+- Lighting: duality, one colour per stick (also in game profiles).
+- Graphics: colour modes per game, like GameVisual: Vivid, Warm, Cool, Cinema and eSports, as 3D
+  lookup tables for vkBasalt, alone or together with sharpening.
+
 ## 0.8.0 (2026-12-19, fork)
 
 Graphics & Windows features page with working switches:

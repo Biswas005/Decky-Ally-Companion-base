@@ -106,7 +106,7 @@ def test_vkbasalt_from_the_system_is_used_as_is(tmp_path, monkeypatch):
 
 
 def _ge_setup(tmp_path, monkeypatch, entries):
-    (tmp_path / ".steam/root/steamapps").mkdir(parents=True)
+    (tmp_path / ".steam/root/steamapps").mkdir(parents=True, exist_ok=True)
     tag = "GE-Proton11-19"
     arc = _tar(entries, mode="w:gz")
     sums = (hashlib.sha512(arc).hexdigest() + f"  {tag}.tar.gz\n").encode()
@@ -128,16 +128,119 @@ def test_ge_proton_install_and_remove(tmp_path, monkeypatch):
         toolinst.ge_remove(str(tmp_path), "../x")
 
 
+def test_ge_proton_keeps_the_prefix_links_that_point_outside(tmp_path, monkeypatch):
+    """Every GE-Proton release has default_pfx/dosdevices/z: -> / (found on the device, 0.8.0)."""
+    pfx = "GE-Proton11-19/files/share/default_pfx"
+    tag = _ge_setup(tmp_path, monkeypatch, {"GE-Proton11-19/proton": b"#!/bin/sh\n",
+                                            f"{pfx}/drive_c/windows/x.dll": b"dll",
+                                            f"{pfx}/dosdevices/c:": (tarfile.SYMTYPE, "../drive_c"),
+                                            f"{pfx}/dosdevices/z:": (tarfile.SYMTYPE, "/")})
+    st = toolinst.ge_install(str(tmp_path))
+    assert st["versions"] == [tag] and st["installed"]
+    z = os.path.join(st["installDir"], tag, "files/share/default_pfx/dosdevices/z:")
+    assert os.path.islink(z) and os.readlink(z) == "/"
+
+
 @pytest.mark.parametrize("entries", [
     {"GE-Proton11-19/proton": b"x", "other/evil": b"x"},
     {"GE-Proton11-19/proton": b"x", "GE-Proton11-19/../../evil": b"x"},
-    {"GE-Proton11-19/proton": b"x", "GE-Proton11-19/link": (tarfile.SYMTYPE, "/etc/passwd")},
+    {"GE-Proton11-19/proton": b"x", "/GE-Proton11-19/abs": b"x"},
+    {"GE-Proton11-19/proton": b"x", "GE-Proton11-19/hard": (tarfile.LNKTYPE, "/etc/passwd")},
+    {"GE-Proton11-19/proton": b"x", "GE-Proton11-19/hard": (tarfile.LNKTYPE, "GE-Proton11-19/later")},
+    {"GE-Proton11-19/proton": b"x", "GE-Proton11-19/up": (tarfile.SYMTYPE, "/tmp"), "GE-Proton11-19/up/evil": b"x"},
 ])
 def test_ge_proton_archive_with_unexpected_paths_is_refused(tmp_path, monkeypatch, entries):
     _ge_setup(tmp_path, monkeypatch, entries)
     with pytest.raises(RuntimeError, match="unexpected"):
         toolinst.ge_install(str(tmp_path))
     assert toolinst.ge_installed(str(tmp_path)) == []
+
+
+def test_writing_through_a_link_is_refused_with_and_without_the_tar_filter(tmp_path, monkeypatch):
+    entries = {"GE-Proton11-19/proton": b"x", "GE-Proton11-19/up": (tarfile.SYMTYPE, str(tmp_path / "outside")),
+               "GE-Proton11-19/up/evil": b"x"}
+    (tmp_path / "outside").mkdir()
+    for strict in (True, False):
+        if not strict and not hasattr(tarfile, "tar_filter"):
+            continue
+        monkeypatch.setattr(toolinst, "check_ge_members",
+                            lambda m, tag, strict=True, _s=strict, _f=toolinst.check_ge_members: _f(m, tag, _s))
+        _ge_setup(tmp_path, monkeypatch, entries)
+        with pytest.raises(Exception):
+            toolinst.ge_install(str(tmp_path))
+        assert not (tmp_path / "outside/evil").exists()
+        monkeypatch.undo()
+
+
+VDF = """"compatibilitytools"
+{
+  "compat_tools"
+  {
+    "%s" // Internal name of this tool
+    {
+      "install_path" "."
+      "display_name" "%s"
+      "from_oslist"  "windows"
+      "to_oslist"    "linux"
+    }
+  }
+}
+"""
+
+
+def test_compat_tool_names_from_the_vdf():
+    assert toolinst.compat_tool_names(VDF % ("GE-Proton10-28", "GE-Proton10-28")) == [("GE-Proton10-28", "GE-Proton10-28")]
+    assert toolinst.compat_tool_names(VDF % ("proton-cachyos-10.0-20251222-slr", "proton-cachyos (10.0, slr)")) == \
+        [("proton-cachyos-10.0-20251222-slr", "proton-cachyos (10.0, slr)")]
+    assert toolinst.compat_tool_names("garbage") == []
+
+
+def test_tools_from_protonup_and_others_are_found(tmp_path, monkeypatch):
+    """ProtonUp-Qt and ProtonPlus install into ~/.steam/root/compatibilitytools.d, which on SteamOS is
+    ~/.local/share/Steam; the flatpak Steam and the distribution's folder count too."""
+    steam = tmp_path / ".local/share/Steam"
+    (steam / "steamapps").mkdir(parents=True)
+    (tmp_path / ".steam").mkdir()
+    os.symlink(steam, tmp_path / ".steam/root")
+    os.symlink(steam, tmp_path / ".steam/steam")
+    for d, name in ((steam / "compatibilitytools.d/GE-Proton10-28", "GE-Proton10-28"),
+                    (steam / "compatibilitytools.d/GE-Proton11-19", "GE-Proton11-19"),
+                    (tmp_path / ".var/app/com.valvesoftware.Steam/data/Steam/compatibilitytools.d/cachy",
+                     "proton-cachyos-10.0-20251222-slr"),
+                    (steam / "compatibilitytools.d/Proton-Experimental-custom", "Proton-Experimental-custom")):
+        d.mkdir(parents=True)
+        (d / "compatibilitytool.vdf").write_text(VDF % (name, name))
+        (d / "proton").write_text("x")
+    (steam / "compatibilitytools.d/GE-Proton9-1").mkdir()  # no vdf: the folder name and its proton script
+    (steam / "compatibilitytools.d/GE-Proton9-1/proton").write_text("x")
+    (steam / "compatibilitytools.d/.ally-companion-tmp").mkdir()  # an unfinished install
+    st = toolinst.ge_status(str(tmp_path))
+    assert st["installed"]
+    assert [t["name"] for t in st["tools"]] == ["GE-Proton11-19", "GE-Proton10-28", "GE-Proton9-1",
+                                                 "proton-cachyos-10.0-20251222-slr"]
+    assert st["versions"] == ["GE-Proton11-19", "GE-Proton10-28", "GE-Proton9-1"]
+    assert len(st["searched"]) == len({os.path.realpath(d) for d in st["searched"]})
+    assert st["installDir"] == str(steam / "compatibilitytools.d")
+
+
+def test_vkbasalt_colour_modes_and_luts(tmp_path):
+    toolinst.write_vkbasalt_conf(str(tmp_path), 0.3)
+    confs = graphics.vkbasalt_confs(str(tmp_path))
+    assert confs[""]["cas"] == toolinst.vkbasalt_conf_path(str(tmp_path), True)
+    assert tuple(graphics.COLOR_MODES) == tuple(toolinst.COLOR_MODES)
+    for mode in toolinst.COLOR_MODES:
+        plain, cas = open(confs[mode]["plain"]).read(), open(confs[mode]["cas"]).read()
+        assert "effects = lut" in plain and "casSharpness" not in plain
+        assert "effects = cas:lut" in cas and "casSharpness = 0.30" in cas
+        lut = [l for l in plain.splitlines() if l.startswith("lutFile = ")][0][len("lutFile = "):]
+        lines = open(lut).read().splitlines()
+        assert "LUT_3D_SIZE 17" in lines
+        data = [l for l in lines if l[:1].isdigit()]
+        assert len(data) == 17 ** 3
+        assert all(0.0 <= float(x) <= 1.0 for l in data for x in l.split())
+    # identity at the corners stays black; no mode turns black into a colour
+    for mode in toolinst.COLOR_MODES:
+        assert toolinst.color_transform(mode, 0, 0, 0) == (0.0, 0.0, 0.0)
 
 
 def test_ge_proton_checksum_mismatch_is_refused(tmp_path, monkeypatch):

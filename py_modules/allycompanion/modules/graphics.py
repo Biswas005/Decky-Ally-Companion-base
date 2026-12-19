@@ -26,6 +26,7 @@ TOOLS = ("lsfg", "vkbasalt", "geproton")
 INSTALL_TIMEOUT_S = 3600
 STATUS_TTL_S = 20.0
 ANTILAG_MESA = (26, 3)  # VK_AMD_anti_lag in RADV
+COLOR_MODES = ("vivid", "warm", "cool", "cinema", "esports")  # toolinst.COLOR_MODES (run by the system Python)
 _VERSION = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 
 
@@ -56,6 +57,17 @@ def antilag_built_in(version: Optional[str]) -> Optional[bool]:
     if not m:
         return None
     return (int(m.group(1)), int(m.group(2))) >= ANTILAG_MESA
+
+
+def vkbasalt_confs(home: str) -> Dict[str, Dict[str, str]]:
+    """The vkBasalt config files toolinst.write_vkbasalt_conf writes: per colour mode ("" for none),
+    without ("plain") and with sharpening ("cas")."""
+    d = os.path.join(home, ".config", "vkBasalt")
+    out = {"": {"cas": os.path.join(d, "ally-companion.conf")}}
+    for mode in COLOR_MODES:
+        out[mode] = {"plain": os.path.join(d, f"ally-companion-{mode}.conf"),
+                     "cas": os.path.join(d, f"ally-companion-{mode}-cas.conf")}
+    return out
 
 
 def clean_sharpness(v: Any, fallback: float = 0.4) -> float:
@@ -106,7 +118,8 @@ class Graphics(Module):
             self._conf_path = os.path.join(paths.HOME, ".config", "vkBasalt", "ally-companion.conf")
         return {"tools": self._tools(), "busy": self._busy, "busyOp": self._busy_op, "mesa": self._mesa,
                 "antiLag": antilag_built_in(self._mesa), "sharpness": self.cfg.get("sharpness", 0.4),
-                "vkbasaltConf": self._conf_path, "home": paths.HOME}
+                "vkbasaltConf": self._conf_path, "vkbasaltConfs": vkbasalt_confs(paths.HOME),
+                "colorModes": list(COLOR_MODES), "home": paths.HOME}
 
     async def start(self) -> None:
         # the vkBasalt config file exists before any game is pointed at it

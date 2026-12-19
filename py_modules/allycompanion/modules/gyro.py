@@ -347,6 +347,9 @@ class Gyro(Module):
         if not r.ok:
             raise RuntimeError(f"systemctl restart inputplumber failed: {(r.err or r.out).strip()}")
         logger.info("[gyro] inputplumber restarted")
+        back = self.ctx.modules.get("back_buttons") if self.ctx else None
+        if back is not None:
+            await back.on_resume(0.0)  # InputPlumber starts the controller with its default profile
 
     def _target_types(self) -> List[str]:
         try:

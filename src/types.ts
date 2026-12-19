@@ -108,7 +108,7 @@ export interface SleepDrain { t: string; h: number; wh: number; w: number }
 export interface GameEstimate { watts: number; hours: number; leftH?: number }
 export interface LightingValues { mode: string; color: string; color2: string; brightness: number; speed: string }
 export interface LightingDetails extends LightingValues {
-  enabled: boolean; chargeOverlay: boolean; shown: string; override: boolean; brightnessRaw: number | null; intensity: string | null;
+  enabled: boolean; chargeOverlay: boolean; shown: string; override: boolean; suppressed?: boolean; brightnessRaw: number | null; intensity: string | null;
 }
 export interface GameProfile {
   name?: string; lighting?: Partial<LightingValues>; vibration?: { left: number; right: number };
@@ -120,12 +120,13 @@ export interface ProfilesDetails {
 export interface GraphicsTools {
   lsfg?: { installed: boolean; version: string | null; lossless: { installed: boolean; branch: string | null; branchOk: boolean; dll: string | null } };
   vkbasalt?: { installed: boolean; system: boolean; ours: boolean; version: string | null };
-  geproton?: { installed: boolean; versions: string[] };
+  geproton?: { installed: boolean; versions: string[]; tools?: ProtonTool[]; searched?: string[]; installDir?: string };
   error?: string;
 }
+export interface ProtonTool { name: string; display: string; dir: string; path: string; kind: "ge" | "cachyos" | "em"; ours: boolean }
 export interface GraphicsDetails {
   tools: GraphicsTools; busy: string; busyOp: string; mesa: string | null; antiLag: boolean | null; sharpness: number;
-  vkbasaltConf: string; home: string;
+  vkbasaltConf: string; vkbasaltConfs?: Record<string, { plain?: string; cas: string }>; colorModes?: string[]; home: string;
 }
 export interface NewsItem {
   id: string; kind: "steamos" | "bios" | "firmware" | "issue"; title?: string; version?: string; channel?: string;
@@ -136,9 +137,20 @@ export interface NewsDetails {
   installed: { steamos: string; bios: string };
 }
 
+export interface BackButtonsDetails {
+  left: string; right: string; actions: { id: string; label: string }[]; profile: string | null; found: boolean;
+}
+export interface StickResult { x: number; y: number; offsetPct: number; noisePct: number; verdict: "fine" | "slight" | "drift" }
+export interface SticksDetails {
+  last: { left: StickResult; right: StickResult; deadzonePct: number; verdict: "fine" | "slight" | "drift"; t: number } | null;
+  running: boolean;
+}
+export interface TravelDetails { wakeup: Record<string, string>; mcuPowersave: boolean | null; lightsOff: boolean }
+
 export interface ModuleDetails {
   audio: AudioDetails; mic: MicDetails; headphones: HeadphonesDetails; vibration: VibrationDetails; gyro: GyroDetails;
-  gamepad_layout: GamepadLayoutDetails; cpu_boost: CpuBoostDetails; fan: FanDetails; battery: BatteryDetails;
+  gamepad_layout: GamepadLayoutDetails; back_buttons: BackButtonsDetails; sticks: SticksDetails; cpu_boost: CpuBoostDetails;
+  fan: FanDetails; battery: BatteryDetails; travel: TravelDetails;
   lighting: LightingDetails; profiles: ProfilesDetails; graphics: GraphicsDetails; news: NewsDetails;
 }
 export type ModuleId = keyof ModuleDetails;

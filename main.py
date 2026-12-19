@@ -184,7 +184,7 @@ class Plugin:
         if not r.ok:
             return {"ok": False, "error": (r.err or r.out).strip()[:200]}
         await asyncio.sleep(3)
-        for mid in ("vibration", "lighting"):
+        for mid in ("vibration", "lighting", "back_buttons", "travel"):
             m = self.registry.modules.get(mid)
             if m and m.supported()[0] and mid not in self.registry.blocked:
                 await m.on_resume(0.0)

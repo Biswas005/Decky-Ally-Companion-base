@@ -16,13 +16,13 @@ Tested on both devices; see [Tested devices](#tested-devices) for the few differ
 |---|---|
 | Overview | Device, system interfaces, live sensor values, CPU boost state, hardware check (fork) |
 | Audio | Dolby speaker tuning from ASUS' own driver package as a PipeWire filter chain (profiles, voicings, per-game presets, leveler, dialog enhancer, pre-gain, pause on headphones); microphone noise suppression (RNNoise); headphone EQ with AutoEQ profiles |
-| Controller | Grip vibration strength, Enhanced Vibration, rumble on the impulse triggers, gyro axis fix for Steam Input, Steam Input layout without trackpads and phantom rear buttons, reconnect after a hang |
-| Lighting | Joystick rings: static colour, breathing, colour cycle, rainbow, battery level display |
-| Power & battery | CPU boost off (on the Xbox Ally X with the frequency cap kept after charger events), fan curve pinning against fans stuck at full speed after sleep (up to SteamOS 3.9.1; 3.9.2 fixes this itself) and custom curves per profile (from 85 °C never below the factory curve), charge limit and "charge to 100 % once", battery health with daily history, controller power saving in sleep, boot sound |
+| Controller | Grip vibration strength, Enhanced Vibration, rumble on the impulse triggers, gyro axis fix for Steam Input, Steam Input layout without trackpads and phantom rear buttons, shortcuts on the back buttons (screenshot, Quick Access, Steam menu, keyboard, volume…), stick drift check with a suggested deadzone, reconnect after a hang |
+| Lighting | Joystick rings: static colour, breathing, colour cycle, rainbow, duality (one colour per stick), battery level display |
+| Power & battery | CPU boost off (on the Xbox Ally X with the frequency cap kept after charger events), fan curve pinning against fans stuck at full speed after sleep (up to SteamOS 3.9.1; 3.9.2 fixes this itself) and custom curves per profile (from 85 °C never below the factory curve), charge limit and "charge to 100 % once", battery health with daily history, controller power saving in sleep, travel mode (no wake from buttons, deeper controller sleep, lights off), boot sound |
 | Game profiles | Per-game lighting, vibration strength, performance profile, CPU boost and fan curve (per-game sound lives on the Audio page) |
 | News | SteamOS releases of the installed channel with the Ally-related changes, BIOS for the board (EZ Flash download), known issues; new items as a toast |
 | System | Plugin updates, settings backup and restore, diagnostics |
-| Graphics & Windows features | Per-game frame generation (lsfg-vk), sharpening (vkBasalt), FSR 4 upgrade (GE-Proton), render resolution; installs those tools into the home folder (SteamOS and Bazzite); where the rest of AMD's and Armoury Crate's features are (fork) |
+| Graphics & Windows features | Per-game frame generation (lsfg-vk), sharpening (vkBasalt), colour modes like GameVisual (vkBasalt LUTs), FSR 4 upgrade (GE-Proton, also found when installed by ProtonUp-Qt or ProtonPlus), render resolution; installs those tools into the home folder (SteamOS and Bazzite); where the rest of AMD's and Armoury Crate's features are (fork) |
 
 The Quick Access panel only holds what changes during a game: a status line, the sound preset for
 the running game, the light brightness and a Steam restart button when a change needs one.

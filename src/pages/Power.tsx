@@ -7,7 +7,7 @@ import { InfoField, isActive, ModuleToggle } from "../components/ModuleRow";
 import { useDebounced } from "../hooks/useDebounced";
 import { batteryPower, useLive } from "../hooks/useLive";
 import { mod, useModule } from "../store";
-import type { BatteryDetails, CapTest, CpuBoostDetails, FanDetails, GameEstimate, HealthSample, ModuleStatus, SleepDrain } from "../types";
+import type { BatteryDetails, CapTest, CpuBoostDetails, FanDetails, GameEstimate, HealthSample, ModuleStatus, SleepDrain, TravelDetails } from "../types";
 
 const hm = (h: number) => `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, "0")} m`;
 
@@ -218,15 +218,33 @@ function Battery({ m }: { m: ModuleStatus<BatteryDetails> }) {
   );
 }
 
+function Travel({ m }: { m: ModuleStatus<TravelDetails> }) {
+  const d = m.details;
+  return (
+    <DialogControlsSection>
+      <DialogControlsSectionHeader>Travel mode</DialogControlsSectionHeader>
+      <ModuleToggle m={m} label="Travel mode"
+        description="For a bag: pressed buttons no longer wake the handheld (the power button still does), the controller sleeps with power saving and the lights go off. Off: everything goes back."
+        onChange={(on) => void mod.enable("travel", on)} />
+      {isActive(m) && (
+        <ToggleField label="Lights off in travel mode" checked={d.lightsOff !== false}
+          onChange={(v) => void mod.options("travel", { lightsOff: v })} />
+      )}
+    </DialogControlsSection>
+  );
+}
+
 export function Power() {
   const cpu = useModule("cpu_boost");
   const fan = useModule("fan");
   const bat = useModule("battery");
+  const travel = useModule("travel");
   return (
     <DialogBody>
       {cpu && <CpuBoost m={cpu} />}
       {fan && <Fan m={fan} />}
       {bat && <Battery m={bat} />}
+      {travel && travel.supported && <Travel m={travel} />}
       {bat?.supported && <Usage d={bat.details} />}
     </DialogBody>
   );
