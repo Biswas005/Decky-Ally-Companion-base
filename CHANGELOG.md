@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.0 (2026-12-19, fork)
+
+Graphics & Windows features page with working switches:
+
+- Tools, installed from the page into the user's home only (no system change, same on SteamOS and
+  Bazzite, survives OS updates), each download checked against a pinned or published checksum:
+  GE-Proton (latest release, .sha512sum), lsfg-vk 2.0.0 (pinned SHA-256) with a check of Lossless
+  Scaling and its lsfg-vk branch, vkBasalt 0.3.2.10 (Ubuntu package, pinned SHA-256; the system's
+  copy is used where there is one). Remove buttons for each.
+- Per game (running or recently played): use GE-Proton, FSR 4 upgrade, frame generation 2×/3×/4×
+  with performance mode (AFMF alternative), sharpening with a strength slider (RIS alternative),
+  render resolution above the screen's (VSR-style). They are the game's own Steam settings (launch
+  options, compatibility tool, resolution override) and take effect on its next start.
+- Graphics driver: Mesa version and whether Anti-Lag (VK_AMD_anti_lag, Mesa 26.3) is built in.
+
 ## 0.7.1 (2026-12-19, fork)
 
 - Update check: when GitHub's API answers 403 or 429 (60 unauthenticated requests an hour per

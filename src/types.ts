@@ -117,6 +117,16 @@ export interface GameProfile {
 export interface ProfilesDetails {
   apps: Record<string, GameProfile>; runningApp: string | null; performanceProfiles: string[]; performanceProfile: string | null;
 }
+export interface GraphicsTools {
+  lsfg?: { installed: boolean; version: string | null; lossless: { installed: boolean; branch: string | null; branchOk: boolean; dll: string | null } };
+  vkbasalt?: { installed: boolean; system: boolean; ours: boolean; version: string | null };
+  geproton?: { installed: boolean; versions: string[] };
+  error?: string;
+}
+export interface GraphicsDetails {
+  tools: GraphicsTools; busy: string; busyOp: string; mesa: string | null; antiLag: boolean | null; sharpness: number;
+  vkbasaltConf: string; home: string;
+}
 export interface NewsItem {
   id: string; kind: "steamos" | "bios" | "firmware" | "issue"; title?: string; version?: string; channel?: string;
   body?: string; size?: string; sha256?: string; url: string | null; date?: number | string; newer: boolean; highlights?: string[];
@@ -129,7 +139,7 @@ export interface NewsDetails {
 export interface ModuleDetails {
   audio: AudioDetails; mic: MicDetails; headphones: HeadphonesDetails; vibration: VibrationDetails; gyro: GyroDetails;
   gamepad_layout: GamepadLayoutDetails; cpu_boost: CpuBoostDetails; fan: FanDetails; battery: BatteryDetails;
-  lighting: LightingDetails; profiles: ProfilesDetails; news: NewsDetails;
+  lighting: LightingDetails; profiles: ProfilesDetails; graphics: GraphicsDetails; news: NewsDetails;
 }
 export type ModuleId = keyof ModuleDetails;
 export type ModuleStatuses = { [K in ModuleId]?: ModuleStatus<ModuleDetails[K]> };

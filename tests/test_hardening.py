@@ -506,7 +506,8 @@ DECKY_PYTHON = {"__future__", "asyncio", "base64", "ctypes", "errno", "fcntl", "
                 "math", "os", "re", "shlex", "shutil", "socket", "stat", "struct", "subprocess", "sys", "threading",
                 "time", "typing", "urllib"}
 OWN = {"allycompanion", "allydsp", "decky"}
-SYSTEM_PYTHON = {"py_modules/allydsp/worker.py", "py_modules/allycompanion/cli.py"}  # run by /usr/bin/python3
+SYSTEM_PYTHON = {"py_modules/allydsp/worker.py", "py_modules/allycompanion/cli.py",
+                 "py_modules/allycompanion/toolinst.py"}  # run by /usr/bin/python3
 CLI_ONLY = {("py_modules/allycompanion/minisign.py", "argparse")}  # its main(), never called by the backend
 
 

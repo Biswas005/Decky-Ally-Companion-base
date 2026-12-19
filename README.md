@@ -22,7 +22,7 @@ Tested on both devices; see [Tested devices](#tested-devices) for the few differ
 | Game profiles | Per-game lighting, vibration strength, performance profile, CPU boost and fan curve (per-game sound lives on the Audio page) |
 | News | SteamOS releases of the installed channel with the Ally-related changes, BIOS for the board (EZ Flash download), known issues; new items as a toast |
 | System | Plugin updates, settings backup and restore, diagnostics |
-| Graphics & Windows features | Where AMD's and Armoury Crate's Windows features are on SteamOS, and which are not possible (fork) |
+| Graphics & Windows features | Per-game frame generation (lsfg-vk), sharpening (vkBasalt), FSR 4 upgrade (GE-Proton), render resolution; installs those tools into the home folder (SteamOS and Bazzite); where the rest of AMD's and Armoury Crate's features are (fork) |
 
 The Quick Access panel only holds what changes during a game: a status line, the sound preset for
 the running game, the light brightness and a Steam restart button when a change needs one.

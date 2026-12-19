@@ -1,30 +1,54 @@
-// Steam launch options of a game: add or remove one environment variable in front of %command%.
-// Used for the FSR 4 upgrade of Proton-GE and proton-cachyos (PROTON_FSR4_UPGRADE).
+// Steam settings of a game that the Graphics page changes: environment variables in front of
+// %command% in the launch options, the compatibility tool and the resolution override.
 
 export const FSR4_VAR = "PROTON_FSR4_UPGRADE";
-const varRe = (name: string) => new RegExp(`(^|\\s)${name}=\\S*\\s*`, "g");
+export const FRAMEGEN_VARS = ["LSFGVK_ENV", "LSFGVK_MULTIPLIER", "LSFGVK_PERFORMANCE_MODE", "ENABLE_GAMESCOPE_WSI", "DXVK_HDR"];
+export const SHARPEN_VARS = ["ENABLE_VKBASALT", "VKBASALT_CONFIG_FILE"];
 
-export function hasVar(opts: string, name: string): boolean {
-  return varRe(name).test(opts);
+const varRe = (name: string) => new RegExp(`(^|\\s)${name}=\\S*\\s*`, "g");
+const SAFE_VALUE = /^[A-Za-z0-9_./:+-]+$/;
+
+export function getVar(opts: string, name: string): string | null {
+  const m = new RegExp(`(?:^|\\s)${name}=(\\S*)`).exec(opts);
+  return m ? m[1] : null;
 }
 
-/** Options with NAME=value in front of %command%; options without %command% are game arguments. */
-export function withVar(opts: string, name: string, value: string): string {
-  const clean = withoutVar(opts, name).trim();
-  const set = `${name}=${value}`;
+export function hasVar(opts: string, name: string): boolean {
+  return getVar(opts, name) !== null;
+}
+
+export function withoutVars(opts: string, names: string[]): string {
+  let out = opts;
+  for (const n of names) out = out.replace(varRe(n), "$1");
+  out = out.replace(/\s+/g, " ").trim();
+  return out === "%command%" ? "" : out;
+}
+
+export function withoutVar(opts: string, name: string): string {
+  return withoutVars(opts, [name]);
+}
+
+/** Options with NAME=value pairs in front of %command%; options without %command% are game arguments. */
+export function withVars(opts: string, vars: Record<string, string>): string {
+  for (const v of Object.values(vars)) if (!SAFE_VALUE.test(v)) throw new Error(`unsafe launch option value ${v}`);
+  const clean = withoutVars(opts, Object.keys(vars)).trim();
+  const set = Object.entries(vars).map(([k, v]) => `${k}=${v}`).join(" ");
   if (!clean) return `${set} %command%`;
   if (clean.includes("%command%")) return `${set} ${clean}`;
   return `${set} %command% ${clean}`;
 }
 
-export function withoutVar(opts: string, name: string): string {
-  const out = opts.replace(varRe(name), "$1").replace(/\s+/g, " ").trim();
-  return out === "%command%" ? "" : out;
+export function withVar(opts: string, name: string, value: string): string {
+  return withVars(opts, { [name]: value });
+}
+
+function details(appId: string): any {
+  return (globalThis as any).appDetailsStore?.GetAppDetails?.(parseInt(appId, 10)) ?? null;
 }
 
 /** Current launch options, or null while Steam has not loaded the game's details. */
 export function readLaunchOptions(appId: string): string | null {
-  const d = (globalThis as any).appDetailsStore?.GetAppDetails?.(parseInt(appId, 10));
+  const d = details(appId);
   return d && typeof d.strLaunchOptions === "string" ? d.strLaunchOptions : null;
 }
 
@@ -32,4 +56,40 @@ export function writeLaunchOptions(appId: string, opts: string): void {
   const apps = (globalThis as any).SteamClient?.Apps;
   if (!apps?.SetAppLaunchOptions) throw new Error("Steam's launch option API is not available");
   apps.SetAppLaunchOptions(parseInt(appId, 10), opts);
+}
+
+export function readCompatTool(appId: string): string | null {
+  const d = details(appId);
+  return d && typeof d.strCompatToolName === "string" ? d.strCompatToolName : null;
+}
+
+export async function compatTools(appId: string): Promise<{ strToolName: string; strDisplayName: string }[]> {
+  const apps = (globalThis as any).SteamClient?.Apps;
+  try {
+    return (await apps?.GetAvailableCompatTools?.(parseInt(appId, 10))) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+export function setCompatTool(appId: string, tool: string): void {
+  const apps = (globalThis as any).SteamClient?.Apps;
+  if (!apps?.SpecifyCompatTool) throw new Error("Steam's compatibility tool API is not available");
+  apps.SpecifyCompatTool(parseInt(appId, 10), tool);
+}
+
+export async function readResolution(appId: string): Promise<string | null> {
+  const apps = (globalThis as any).SteamClient?.Apps;
+  try {
+    const r = await apps?.GetResolutionOverrideForApp?.(parseInt(appId, 10));
+    return typeof r === "string" ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setResolution(appId: string, resolution: string): void {
+  const apps = (globalThis as any).SteamClient?.Apps;
+  if (!apps?.SetAppResolutionOverride) throw new Error("Steam's resolution API is not available");
+  apps.SetAppResolutionOverride(parseInt(appId, 10), resolution);
 }
