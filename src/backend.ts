@@ -1,9 +1,10 @@
 import { callable } from "@decky/api";
-import type { LiveValues, ModuleResult, PluginState, UpdateArtifact, UpdateInfo } from "./types";
+import type { HardwareCheckItem, LiveValues, ModuleResult, PluginState, UpdateArtifact, UpdateInfo } from "./types";
 
 export const getState = callable<[], PluginState>("get_state");
 export const checkForUpdate = callable<[force: boolean], UpdateInfo>("check_for_update");
 export const prepareUpdate = callable<[], UpdateArtifact>("prepare_update");
+export const getHardwareCheck = callable<[], { items: HardwareCheckItem[]; text: string }>("get_hardware_check");
 export const getDiagnostics = callable<[], { text: string }>("get_diagnostics");
 export const setModuleEnabled = callable<[id: string, enabled: boolean], ModuleResult>("set_module_enabled");
 export const setModuleOptions = callable<[id: string, options: Record<string, unknown>], ModuleResult>("set_module_options");

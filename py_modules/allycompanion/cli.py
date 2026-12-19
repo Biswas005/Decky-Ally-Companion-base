@@ -7,7 +7,7 @@ import json
 import shutil
 import sys
 
-from . import cleanup, device, diagnostics, paths, settings, userfs
+from . import cleanup, device, diagnostics, hwcheck, paths, settings, userfs
 from .log import logger
 
 
@@ -45,10 +45,13 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("info", help="device and system stack as JSON")
     sub.add_parser("diagnostics", help="full diagnostics report")
+    sub.add_parser("hwcheck", help="what this handheld offers, item by item")
     sub.add_parser("cleanup", help="revert all modules if the plugin was removed (used by the uninstall timer)")
     a = ap.parse_args(argv)
     if a.cmd == "info":
         print(json.dumps({"device": device.info(), "stack": device.stack()}, indent=2))
+    elif a.cmd == "hwcheck":
+        print(hwcheck.render_text(hwcheck.run_all()))
     elif a.cmd == "cleanup":
         return run_cleanup()
     else:

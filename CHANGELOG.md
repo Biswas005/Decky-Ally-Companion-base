@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.0 (2026-12-19, fork)
+
+- Overview: hardware check. Every interface the features need, checked on this handheld, with the
+  features that stay greyed out when one is missing (also `allycompanion.cli hwcheck` and in the
+  diagnostics report).
+- Power & battery: battery time per game (average draw and time left at the current charge, after
+  10 minutes on battery), sleep drain of the last sleeps, full charge every week on a chosen day.
+- CPU boost: built-in test of the frequency cap on charger events. With a game running, the next
+  plug or unplug is watched for 40 s without re-sending the cap; the result per board decides
+  whether the cap is re-sent.
+- Lighting: "Show the charge while plugged in" puts the battery display on the rings while a
+  charger is connected.
+- Game profiles: "Battery saver" fills a game's profile (frugal performance profile, boost off,
+  lights off, vibration 50 %) and shows the game's current draw.
+- New page "Graphics & Windows features": where AMD's and Armoury Crate's features are on SteamOS
+  (FSR, sharpening, frame limit, integer scaling, half rate shading, TDP, Steam Input) and which
+  are not possible there (AFMF, VSR, Anti-Lag, FSR 4), with the closest alternatives.
+
 ## 0.6.0 (2026-12-19, fork: Biswas005/Decky-Ally-Companion-base)
 
 - Base ROG Xbox Ally (RC73YA, Ryzen Z2 A) is a supported board. Trigger rumble stays off there (no

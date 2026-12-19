@@ -14,13 +14,18 @@ keeps boost off; the cap refresh is not offered.
 On the ROG Xbox Ally (RC73YA, Ryzen Z2 A) the cpufreq driver may only offer boost per policy
 (amd-pstate since Linux 6.11 has policyN/boost and no global switch), so the module falls back to
 writing every policy's boost file when the global one is missing. Whether the cap slips on charger
-events there is not measured yet; it is treated like the Xbox Ally X.
+events there is not measured yet; it is treated like the Xbox Ally X until the built-in
+measurement ("Test the cap on charger events") has run: with boost off and a game loading the CPU,
+the next charger plug is watched for MEASURE_WINDOW_S without re-sending the cap. Cores above the
+cap mean it slips; cores that reached the cap without passing it mean it holds; cores that never
+came near the cap leave the result open (no load). The result is stored per board.
 """
 from __future__ import annotations
 
 import asyncio
 import os
 import re
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from .. import device, sysfs
@@ -36,6 +41,10 @@ OVER_CAP_TOLERANCE_KHZ = 50_000
 DEBOUNCE_S = 1.0
 WATCH_WINDOW_S = 30.0
 WATCH_POLL_S = 2.0
+MEASURE_ARM_S = 600.0  # how long the test waits for a charger event
+MEASURE_WINDOW_S = 40.0
+MEASURE_POLL_S = 1.0
+LOADED_SHARE = 0.9  # a core at 90 % of the cap counts as loaded
 _CPU_RE = re.compile(r"/cpu(\d+)/cpufreq$")
 
 
@@ -95,7 +104,7 @@ class CpuBoost(Module):
     id = "cpu_boost"
     title = "CPU boost off"
     toggle = True
-    defaults = {"enabled": False, "refreshOnCharger": True}
+    defaults: Dict[str, Any] = {"enabled": False, "refreshOnCharger": True, "capTest": None}
 
     def __init__(self) -> None:
         super().__init__()
@@ -105,6 +114,9 @@ class CpuBoost(Module):
         self._kicks = 0
         self._last_kick = ""
         self._override: Optional[bool] = None  # game profile: True = keep boost off, False = boost on
+        self._measure_until = 0.0  # loop time until which a charger event starts the cap test
+        self._measure_task: Optional[asyncio.Task] = None
+        self._measure_state = ""  # "", "armed", "running"
 
     @property
     def active(self) -> bool:
@@ -148,12 +160,26 @@ class CpuBoost(Module):
             self.update_cfg({"refreshOnCharger": bool(opts["refreshOnCharger"])})
         return False
 
-    def actions(self):
-        return {"refresh_now": self.refresh_now}
+    def normalize(self, cfg: Dict[str, Any]) -> None:
+        cfg["capTest"] = clean_cap_test(cfg.get("capTest"))
 
-    @staticmethod
-    def cap_slips() -> bool:
-        """Whether the firmware may drop the cap on charger events (unknown boards: assume so)."""
+    def actions(self):
+        return {"refresh_now": self.refresh_now, "start_cap_test": self.start_cap_test,
+                "cancel_cap_test": self.cancel_cap_test, "forget_cap_test": self.forget_cap_test}
+
+    def measured(self) -> Optional[Dict[str, Any]]:
+        """The stored cap test result for this board, if conclusive."""
+        r = self.cfg.get("capTest")
+        if isinstance(r, dict) and r.get("board") == device.board() and r.get("result") in ("slips", "holds"):
+            return r
+        return None
+
+    def cap_slips(self) -> bool:
+        """Whether the firmware may drop the cap on charger events: the measured result for this
+        board, else the known value per board (unknown boards: assume so)."""
+        r = self.measured()
+        if r is not None:
+            return r["result"] == "slips"
         return not device.cap_holds_on_charger()
 
     def supported(self) -> Tuple[bool, str]:
@@ -189,7 +215,8 @@ class CpuBoost(Module):
                     lifted, cooling)
 
     def details(self) -> Dict[str, Any]:
-        return {"boost": read_boost(), "capSlips": self.cap_slips(),
+        return {"boost": read_boost(), "capSlips": self.cap_slips(), "capTest": self.cfg.get("capTest"),
+                "capTestState": self._measure_state, "capMeasured": self.measured() is not None,
                 "refreshOnCharger": bool(self.cfg.get("refreshOnCharger", True)),
                 "overCapCores": self.over_cap_count(), "policies": len(policies()), "kicks": self._kicks,
                 "lastKick": self._last_kick, "override": self._override,
@@ -205,6 +232,9 @@ class CpuBoost(Module):
             self.ctx.uevent.unsubscribe("power_supply", self._on_power_event)
         await cancel_task(self._watch_task)
         self._watch_task = None
+        await cancel_task(self._measure_task)
+        self._measure_task = None
+        self._measure_state = ""
 
     async def on_resume(self, slept_s: float) -> None:
         await self.reapply_if_enabled()
@@ -250,6 +280,10 @@ class CpuBoost(Module):
             logger.info("[cpu_boost] cap kicked on %d policies (%s)", len(saved), reason)
 
     async def _on_power_event(self, event: Dict[str, str]) -> None:
+        if event.get("ACTION") == "change" and event.get("POWER_SUPPLY_TYPE") == "Mains" and self._measure_armed():
+            self._measure_state = "running"
+            self._measure_task = asyncio.get_running_loop().create_task(self._measure())
+            return  # no kick: the test watches what the firmware does on its own
         if not self.active or not self.cap_slips() or not self.cfg.get("refreshOnCharger", True):
             return
         if event.get("ACTION") != "change" or event.get("POWER_SUPPLY_TYPE") != "Mains":
@@ -281,3 +315,84 @@ class CpuBoost(Module):
                 await self.kick_cap(f"{reason}:recheck")
                 self._watch_until = loop.time() + WATCH_WINDOW_S  # the firmware is still settling
         await self.notify()
+
+    # ------------------------------------------------------------- cap test
+    def _measure_armed(self) -> bool:
+        if self._measure_state != "armed":
+            return False
+        if asyncio.get_running_loop().time() > self._measure_until:
+            self._measure_state = ""
+            return False
+        return True
+
+    async def start_cap_test(self) -> None:
+        """Wait for the next charger plug or unplug and watch the cap without re-sending it."""
+        if not self.active:
+            raise RuntimeError("Switch on \"Keep CPU boost off\" first")
+        if self._measure_state == "running":
+            return
+        self._measure_until = asyncio.get_running_loop().time() + MEASURE_ARM_S
+        self._measure_state = "armed"
+        logger.info("[cpu_boost] cap test armed for %ds", int(MEASURE_ARM_S))
+
+    async def cancel_cap_test(self) -> None:
+        await cancel_task(self._measure_task)
+        self._measure_task = None
+        self._measure_state = ""
+
+    async def forget_cap_test(self) -> None:
+        await self.cancel_cap_test()
+        self.update_cfg({"capTest": None})
+
+    def _sample(self) -> Tuple[int, int, bool]:
+        """(cores above the cap, cores at 90 % of the cap or more, boost on)."""
+        over = loaded = 0
+        for pol in policies():
+            cur = sysfs.read_int(os.path.join(pol, "scaling_cur_freq"))
+            mx = sysfs.read_int(os.path.join(pol, "scaling_max_freq"))
+            if cur is None or mx is None:
+                continue
+            if cur > mx + OVER_CAP_TOLERANCE_KHZ:
+                over += 1
+            if cur >= mx * LOADED_SHARE:
+                loaded += 1
+        return over, loaded, read_boost() != "0"
+
+    async def _measure(self) -> None:
+        loop = asyncio.get_running_loop()
+        end = loop.time() + MEASURE_WINDOW_S
+        max_over = max_loaded = 0
+        boost_flipped = False
+        try:
+            while loop.time() < end:
+                over, loaded, boost_on = await asyncio.to_thread(self._sample)
+                max_over, max_loaded = max(max_over, over), max(max_loaded, loaded)
+                boost_flipped = boost_flipped or boost_on
+                await asyncio.sleep(MEASURE_POLL_S)
+            result = cap_test_result(max_over, max_loaded, boost_flipped)
+            self.update_cfg({"capTest": {"board": device.board(), "result": result, "date": time.strftime("%Y-%m-%d"),
+                                         "overCores": max_over, "loadedCores": max_loaded}})
+            logger.info("[cpu_boost] cap test: %s (over %d, loaded %d, boost flipped %s)",
+                        result, max_over, max_loaded, boost_flipped)
+        finally:
+            self._measure_state = ""
+            self._measure_task = None
+        if self.active and self.cap_slips():
+            await self.kick_cap("after test")  # put the cap back if the firmware dropped it
+        await self.notify()
+
+
+def cap_test_result(max_over: int, max_loaded: int, boost_flipped: bool) -> str:
+    if max_over > 0 or boost_flipped:
+        return "slips"
+    return "holds" if max_loaded > 0 else "no_load"
+
+
+def clean_cap_test(v: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(v, dict) or v.get("result") not in ("slips", "holds", "no_load") or not isinstance(v.get("board"), str):
+        return None
+    def num(x: Any) -> int:
+        return x if isinstance(x, int) and not isinstance(x, bool) and 0 <= x < 1024 else 0
+    date = v.get("date") if isinstance(v.get("date"), str) and re.match(r"^\d{4}-\d{2}-\d{2}$", v["date"]) else ""
+    return {"board": v["board"][:32], "result": v["result"], "date": date,
+            "overCores": num(v.get("overCores")), "loadedCores": num(v.get("loadedCores"))}

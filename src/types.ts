@@ -87,7 +87,9 @@ export interface GamepadLayoutDetails {
 export interface CpuBoostDetails {
   boost: string | null; capSlips: boolean; refreshOnCharger: boolean; overCapCores: number; policies: number; kicks: number;
   lastKick: string; override: boolean | null; watching: boolean;
+  capTest: CapTest | null; capTestState: "" | "armed" | "running"; capMeasured: boolean;
 }
+export interface CapTest { board: string; result: "slips" | "holds" | "no_load"; date: string; overCores: number; loadedCores: number }
 export interface FanCurve { temps: number[]; pwm1: number[]; pwm2: number[] }
 export interface FanDetails {
   profile: string; pwmEnable: (number | null)[]; rpm: (number | null)[]; temp: number | null; curve: FanCurve | null;
@@ -99,10 +101,14 @@ export interface BatteryDetails {
   energyDesignWh: number | null; cycles: number | null; powerW: number; chargeLimit: number | null;
   chargeLimitSupported: boolean; chargeLimitMin: number; mcuPowersave: boolean | null; bootSound: boolean | null;
   pendingReboot: boolean; fullOnce: boolean; history: HealthSample[];
+  fullWeekday: number | null; sleeps: SleepDrain[]; runningApp: string | null;
+  runningEstimate: GameEstimate | null; games: (GameEstimate & { appId: string })[];
 }
+export interface SleepDrain { t: string; h: number; wh: number; w: number }
+export interface GameEstimate { watts: number; hours: number; leftH?: number }
 export interface LightingValues { mode: string; color: string; color2: string; brightness: number; speed: string }
 export interface LightingDetails extends LightingValues {
-  enabled: boolean; shown: string; override: boolean; brightnessRaw: number | null; intensity: string | null;
+  enabled: boolean; chargeOverlay: boolean; shown: string; override: boolean; brightnessRaw: number | null; intensity: string | null;
 }
 export interface GameProfile {
   name?: string; lighting?: Partial<LightingValues>; vibration?: { left: number; right: number };
@@ -134,6 +140,8 @@ export interface ModuleResult {
   result: unknown;
   status: ModuleStatus;
 }
+
+export interface HardwareCheckItem { id: string; label: string; status: "ok" | "missing" | "info"; detail: string; feature: string }
 
 export interface UpdateInfo {
   currentVersion: string;

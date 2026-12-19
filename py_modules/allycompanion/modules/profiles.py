@@ -6,6 +6,10 @@ performance profile is set through steamos-manager: Steam keeps a single global 
 so the one active at game start is restored when the game ends. Per-game speaker presets stay
 with the audio module (its perApp list), which the UI shows next to these. Every part is checked
 like the module's own setting when it is stored, whether it comes from the UI or a file.
+
+"Battery saver" fills a game's profile in one step: the most frugal performance profile that
+steamos-manager offers, CPU boost off, the rings off and grip vibration at 50 %. Frame limit,
+refresh rate and TDP stay with Steam's own per-game settings, which the page points to.
 """
 from __future__ import annotations
 
@@ -27,6 +31,15 @@ PARTS = (*OVERRIDES, "performance")
 PERF_IFACE = f"{STEAMOS_MANAGER_BUS}.PerformanceProfile1"
 APP_ID = re.compile(r"^\d{1,20}$")
 PERF_PROFILE = re.compile(r"^[a-z0-9_-]{1,32}$")
+SAVER_PROFILES = ("low-power", "power-saver", "powersave", "quiet", "silent", "battery")  # most frugal first
+
+
+def saver_profile(available: Any) -> Optional[str]:
+    names = [str(x) for x in available] if isinstance(available, list) else []
+    for want in SAVER_PROFILES:
+        if want in names:
+            return want
+    return None
 
 
 def clean_part(part: str, values: Any) -> Optional[Dict[str, Any]]:
@@ -89,7 +102,7 @@ class Profiles(Module):
         cfg["perfBaseline"] = b if isinstance(b, str) and PERF_PROFILE.match(b) else None
 
     def actions(self):
-        return {"set_app": self.set_app, "remove_app": self.remove_app}
+        return {"set_app": self.set_app, "remove_app": self.remove_app, "battery_saver": self.battery_saver}
 
     def apps(self) -> Dict[str, Any]:
         a = self.cfg.get("apps")
@@ -171,6 +184,43 @@ class Profiles(Module):
         self.update_cfg({"apps": apps})
         if app_id == self.running_app:
             await self._push(apps.get(app_id))
+
+    async def battery_saver(self, appId: str, name: str = "") -> Dict[str, Any]:  # noqa: N803
+        """Fill the game's profile with the battery saving values; returns what was set."""
+        app_id = str(appId)
+        if not APP_ID.match(app_id):
+            raise ValueError(f"unexpected app id {appId!r}")
+        mods = self.ctx.modules if self.ctx else {}
+        blocked = self.ctx.blocked if self.ctx else {}
+
+        def usable(mid: str) -> bool:
+            m = mods.get(mid)
+            return m is not None and mid not in blocked and m.supported()[0]
+
+        await asyncio.to_thread(self.details)  # fills the list of performance profiles
+        parts: Dict[str, Any] = {}
+        prof = saver_profile(self._perf_profiles)
+        if prof:
+            parts["performance"] = {"profile": prof}
+        if usable("cpu_boost"):
+            parts["cpuBoost"] = {"boost": False}
+        if usable("lighting"):
+            parts["lighting"] = {"mode": "off"}
+        if usable("vibration"):
+            parts["vibration"] = {"left": 50, "right": 50}
+        if not parts:
+            raise RuntimeError("nothing on this device to save battery with")
+        apps = self.apps()
+        entry = dict(apps.get(app_id) or {})
+        entry.update({k: clean_part(k, v) for k, v in parts.items()})
+        if name:
+            entry["name"] = str(name)[:80]
+        apps[app_id] = entry
+        self.update_cfg({"apps": apps})
+        logger.info("[profiles] battery saver for %s: %s", app_id, ", ".join(parts))
+        if app_id == self.running_app:
+            await self._push(entry)
+        return {"parts": list(parts)}
 
     async def remove_app(self, appId: str) -> None:  # noqa: N803
         apps = self.apps()

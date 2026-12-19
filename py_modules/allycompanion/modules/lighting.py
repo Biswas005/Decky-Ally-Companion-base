@@ -11,7 +11,8 @@ then `5A B4` (apply) and `5A B5` (set), with the brightness level 0..3 from `5A 
 That packet layout is the one Handheld Daemon documents for the Ally.
 
 The battery mode colours the rings by charge level (red pulse below 15 %) and follows power
-supply events.
+supply events. "Show the charge while plugged in" switches any other mode to the battery display
+while a charger is connected and back when it is unplugged.
 """
 from __future__ import annotations
 
@@ -35,6 +36,7 @@ SPEEDS = {"low": 0xE1, "medium": 0xEB, "high": 0xF5}
 LOW_BATTERY = 15
 BATTERY_POLL_S = 60.0
 RESUME_DELAYS_S = (2.0, 4.0)
+SUPPLY_DIR = "sys/class/power_supply"
 _HEX = re.compile(r"^#?([0-9a-fA-F]{6})$")
 
 
@@ -75,6 +77,15 @@ def packed_rgb_supported() -> bool:
         return True
 
 
+def on_charger() -> bool:
+    """Whether a mains or USB supply is online (also when the charge limit holds charging off)."""
+    for d in sysfs.sorted_glob(f"{SUPPLY_DIR}/*"):
+        if (sysfs.read_str(os.path.join(d, "type")) or "") in ("Mains", "USB") \
+                and sysfs.read_str(os.path.join(d, "online")) == "1":
+            return True
+    return False
+
+
 def scale(rgb: Tuple[int, int, int], brightness: int) -> Tuple[int, int, int]:
     return tuple(round(c * max(0, min(100, brightness)) / 100) for c in rgb)  # type: ignore[return-value]
 
@@ -96,7 +107,7 @@ class Lighting(Module):
     title = "Lighting"
     toggle = True
     defaults = {"enabled": False, "mode": "static", "color": "#ff0040", "color2": "#000000", "brightness": 60,
-                "speed": "medium"}
+                "speed": "medium", "chargeOverlay": False}
 
     def __init__(self) -> None:
         super().__init__()
@@ -111,14 +122,22 @@ class Lighting(Module):
         clean = clean_values(cfg)
         for k in ("mode", "color", "color2", "brightness", "speed"):
             cfg[k] = clean.get(k, self.defaults[k])
+        cfg["chargeOverlay"] = cfg.get("chargeOverlay") is True
 
     def effective(self) -> Dict[str, Any]:
         out = {k: self.cfg.get(k, v) for k, v in self.defaults.items()}
         out.update(self._override)
+        out["chargeOverlay"] = bool(self.cfg.get("chargeOverlay"))  # not a per-game value
         return out
+
+    def battery_display(self, eff: Optional[Dict[str, Any]] = None) -> bool:
+        eff = eff or self.effective()
+        return eff["mode"] == "battery" or (bool(eff.get("chargeOverlay")) and eff["mode"] != "off" and on_charger())
 
     def set_options(self, opts: Dict[str, Any]) -> bool:
         values = clean_values(opts)
+        if isinstance(opts.get("chargeOverlay"), bool):
+            values["chargeOverlay"] = opts["chargeOverlay"]
         if values:
             self.update_cfg(values)
         return bool(values)
@@ -147,7 +166,7 @@ class Lighting(Module):
             eff = self.effective()
             mode = eff["mode"]
             await self._stop_battery()
-            if mode == "battery":
+            if self.battery_display(eff):
                 self._battery_task = asyncio.get_running_loop().create_task(self._battery_loop())
                 return
             await asyncio.to_thread(self._show, mode, parse_color(eff["color"]), parse_color(eff["color2"], "#000000"),
@@ -194,7 +213,7 @@ class Lighting(Module):
     async def _after_resume(self) -> None:
         for delay in RESUME_DELAYS_S:  # the MCU comes back at an unpredictable moment
             await asyncio.sleep(delay)
-            if self.enabled and self.effective()["mode"] != "battery":
+            if self.enabled and not self.battery_display():
                 await self.reapply_if_enabled()
 
     # ------------------------------------------------------------- hardware
@@ -264,7 +283,12 @@ class Lighting(Module):
         self._battery_task = None
 
     async def _on_power(self, event: Dict[str, str]) -> None:
-        if self.enabled and self.effective()["mode"] == "battery":
+        if not self.enabled:
+            return
+        eff = self.effective()
+        if eff["mode"] == "battery":
             async with self._lock:
                 await self._stop_battery()
                 self._battery_task = asyncio.get_running_loop().create_task(self._battery_loop())
+        elif eff.get("chargeOverlay"):
+            await self.reapply_if_enabled()  # plugged in: battery display; unplugged: the chosen mode

@@ -1,9 +1,47 @@
-import { DialogBody, DialogControlsSection, DialogControlsSectionHeader, Field } from "@decky/ui";
+import { ButtonItem, DialogBody, DialogControlsSection, DialogControlsSectionHeader, Field } from "@decky/ui";
+import { useState } from "react";
+import { getHardwareCheck } from "../backend";
 import { LiveValues } from "../components/LiveValues";
 import { stateLine } from "../components/ModuleRow";
 import { warnings } from "../status";
 import { t } from "../strings";
-import type { PluginState } from "../types";
+import type { HardwareCheckItem, PluginState } from "../types";
+
+const MARK = { ok: "✓", missing: "✗", info: "•" } as const;
+
+/** Each interface a feature needs, checked on this device: the first stop on a new model. */
+function HardwareCheck() {
+  const [items, setItems] = useState<HardwareCheckItem[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const run = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setItems((await getHardwareCheck()).items);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const missing = items?.filter((i) => i.status === "missing").length ?? 0;
+  return (
+    <DialogControlsSection>
+      <DialogControlsSectionHeader>Hardware check</DialogControlsSectionHeader>
+      <ButtonItem layout="below" disabled={busy}
+        description={error || (items ? (missing ? `${missing} missing: the features after the arrow stay greyed out.` : "Everything the plugin uses is there.")
+          : "Checks every interface the plugin's features need on this handheld.")}
+        onClick={() => void run()}>
+        {busy ? "Checking…" : items ? "Check again" : "Run the hardware check"}
+      </ButtonItem>
+      {items?.map((i) => (
+        <Field key={i.id} focusable label={`${MARK[i.status]} ${i.label}`}
+          description={i.detail + (i.status === "missing" && i.feature ? ` → ${i.feature}` : "")} />
+      ))}
+    </DialogControlsSection>
+  );
+}
 
 const have = (ok: boolean) => (ok ? t.available : t.missing);
 
@@ -19,6 +57,7 @@ export function Overview({ state }: { state: PluginState }) {
         </DialogControlsSection>
       )}
       <LiveValues />
+      <HardwareCheck />
       <DialogControlsSection>
         <DialogControlsSectionHeader>{t.device}</DialogControlsSectionHeader>
         <Field label={t.model} focusable>{d.model ? `${d.model} (${d.board})` : `${t.unsupported} (${d.board || "?"})`}</Field>

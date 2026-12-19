@@ -1,11 +1,12 @@
 import { DialogBody, Field, SidebarNavigation, type SidebarNavigationPage } from "@decky/ui";
 import { type ReactNode, useEffect } from "react";
-import { FaBatteryHalf, FaCog, FaGamepad, FaInfoCircle, FaLightbulb, FaListUl, FaNewspaper, FaVolumeUp } from "react-icons/fa";
+import { FaBatteryHalf, FaCog, FaDesktop, FaGamepad, FaInfoCircle, FaLightbulb, FaListUl, FaNewspaper, FaVolumeUp } from "react-icons/fa";
 import { ROUTE } from "../navigation";
 import { store, usePluginState } from "../store";
 import { t } from "../strings";
 import { Audio } from "./Audio";
 import { Controller } from "./Controller";
+import { Graphics } from "./Graphics";
 import { Lighting } from "./Lighting";
 import { News } from "./News";
 import { Overview } from "./Overview";
@@ -45,6 +46,7 @@ export function Fullscreen() {
     page("lighting", t.lighting, <FaLightbulb />, <Lighting />),
     page("power", t.power, <FaBatteryHalf />, <Power />),
     page("profiles", t.profiles, <FaListUl />, <Profiles />),
+    page("graphics", t.graphics, <FaDesktop />, <Graphics />),
     page("news", t.news, <FaNewspaper />, <News />),
     page("system", t.system, <FaCog />, <System state={state} refresh={refresh} />),
   ];

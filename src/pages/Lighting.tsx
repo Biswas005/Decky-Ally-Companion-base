@@ -1,4 +1,4 @@
-import { ButtonItem, ColorPickerModal, DialogBody, DialogControlsSection, DialogControlsSectionHeader, DropdownItem, Field, showModal, SliderField } from "@decky/ui";
+import { ButtonItem, ColorPickerModal, DialogBody, DialogControlsSection, DialogControlsSectionHeader, DropdownItem, Field, showModal, SliderField, ToggleField } from "@decky/ui";
 import { useEffect, useState } from "react";
 import { appName } from "../appWatcher";
 import { isActive, ModuleToggle } from "../components/ModuleRow";
@@ -106,6 +106,11 @@ export function Lighting() {
                 onChange={(v) => { setBrightness(v); sendBrightness(v); }} />
             )}
           </>
+        )}
+        {on && mode !== "battery" && mode !== "off" && (
+          <ToggleField label="Show the charge while plugged in" checked={!!d.chargeOverlay}
+            description="With a charger connected the rings show the battery level (pulsing while charging, green when full), then go back to your mode."
+            onChange={(v) => void mod.options("lighting", { chargeOverlay: v })} />
         )}
       </DialogControlsSection>
     </DialogBody>

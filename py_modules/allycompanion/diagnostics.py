@@ -5,7 +5,7 @@ import json
 import os
 from typing import Any, Dict, Optional
 
-from . import device, paths
+from . import device, hwcheck, paths
 from .util import read_json, run
 
 
@@ -30,6 +30,7 @@ def collect(modules: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         "plugin": {"version": plugin_version(), "dir": paths.PLUGIN_DIR, "euid": os.geteuid()},
         "device": device.info(),
         "stack": device.stack(),
+        "hardwareCheck": hwcheck.run_all(),
         "userSession": user_session(),
         "modules": modules or {},
     }

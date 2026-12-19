@@ -14,7 +14,7 @@ Tested on both devices; see [Tested devices](#tested-devices) for the few differ
 
 | Page | What it does |
 |---|---|
-| Overview | Device, system interfaces, live sensor values, CPU boost state |
+| Overview | Device, system interfaces, live sensor values, CPU boost state, hardware check (fork) |
 | Audio | Dolby speaker tuning from ASUS' own driver package as a PipeWire filter chain (profiles, voicings, per-game presets, leveler, dialog enhancer, pre-gain, pause on headphones); microphone noise suppression (RNNoise); headphone EQ with AutoEQ profiles |
 | Controller | Grip vibration strength, Enhanced Vibration, rumble on the impulse triggers, gyro axis fix for Steam Input, Steam Input layout without trackpads and phantom rear buttons, reconnect after a hang |
 | Lighting | Joystick rings: static colour, breathing, colour cycle, rainbow, battery level display |
@@ -22,6 +22,7 @@ Tested on both devices; see [Tested devices](#tested-devices) for the few differ
 | Game profiles | Per-game lighting, vibration strength, performance profile, CPU boost and fan curve (per-game sound lives on the Audio page) |
 | News | SteamOS releases of the installed channel with the Ally-related changes, BIOS for the board (EZ Flash download), known issues; new items as a toast |
 | System | Plugin updates, settings backup and restore, diagnostics |
+| Graphics & Windows features | Where AMD's and Armoury Crate's Windows features are on SteamOS, and which are not possible (fork) |
 
 The Quick Access panel only holds what changes during a game: a status line, the sound preset for
 the running game, the light brightness and a Steam restart button when a change needs one.

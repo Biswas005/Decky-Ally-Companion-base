@@ -1,4 +1,5 @@
-import { ButtonItem, DialogBody, DialogControlsSection, DialogControlsSectionHeader, Field, SliderField, ToggleField } from "@decky/ui";
+import { ButtonItem, DialogBody, DialogControlsSection, DialogControlsSectionHeader, DropdownItem, Field, SliderField, ToggleField } from "@decky/ui";
+import { appName } from "../appWatcher";
 import { useEffect, useState } from "react";
 import { type Curve, CurveEditor } from "../components/CurveEditor";
 import { FocusStop } from "../components/FocusStop";
@@ -6,7 +7,37 @@ import { InfoField, isActive, ModuleToggle } from "../components/ModuleRow";
 import { useDebounced } from "../hooks/useDebounced";
 import { batteryPower, useLive } from "../hooks/useLive";
 import { mod, useModule } from "../store";
-import type { BatteryDetails, CpuBoostDetails, FanDetails, HealthSample, ModuleStatus } from "../types";
+import type { BatteryDetails, CapTest, CpuBoostDetails, FanDetails, GameEstimate, HealthSample, ModuleStatus, SleepDrain } from "../types";
+
+const hm = (h: number) => `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, "0")} m`;
+
+function capTestLine(r: CapTest | null): string {
+  if (!r) return "Not measured on this device yet.";
+  if (r.result === "no_load") return `${r.date}: no result, the CPU was idle. Run it again with a game running.`;
+  return `${r.date}: the cap ${r.result === "slips" ? "slips" : "holds"} on charger events (${r.overCores} cores above it, ${r.loadedCores} at it).`;
+}
+
+/** Plug or unplug the charger while a game loads the CPU; the plugin watches without re-sending the cap. */
+function CapTestRows({ d }: { d: Partial<CpuBoostDetails> }) {
+  const state = d.capTestState;
+  return (
+    <>
+      <ButtonItem layout="below"
+        label="Test the cap on charger events"
+        description={state === "armed" ? "Waiting: start a game, then plug in or unplug the charger within 10 minutes."
+          : state === "running" ? "Measuring for 40 seconds…" : capTestLine(d.capTest ?? null)}
+        onClick={() => void mod.action("cpu_boost", state ? "cancel_cap_test" : "start_cap_test")}>
+        {state ? "Cancel the test" : "Start the test"}
+      </ButtonItem>
+      {d.capMeasured && !state && (
+        <ButtonItem layout="below" description="Go back to the value known for this model."
+          onClick={() => void mod.action("cpu_boost", "forget_cap_test")}>
+          Forget the measurement
+        </ButtonItem>
+      )}
+    </>
+  );
+}
 
 
 function CpuBoost({ m }: { m: ModuleStatus<CpuBoostDetails> }) {
@@ -26,6 +57,7 @@ function CpuBoost({ m }: { m: ModuleStatus<CpuBoostDetails> }) {
             description={slips ? undefined : "Not needed on this device: the cap survives charger events."}
             onChange={(on) => void mod.options("cpu_boost", { refreshOnCharger: on })} />
           <InfoField label="Cores above the cap" value={`${d.overCapCores ?? "–"} of ${d.policies ?? "–"}`} />
+          <CapTestRows d={d} />
           <ButtonItem layout="below" disabled={!slips}
             description={d.lastKick ? `Last: ${d.lastKick} (${d.kicks} total)` : undefined}
             onClick={() => void mod.action("cpu_boost", "refresh_now")}>
@@ -101,6 +133,46 @@ function HealthHistory({ history }: { history: HealthSample[] }) {
   );
 }
 
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const WEEKDAY_OPTIONS = [{ data: -1, label: "Never" }, ...WEEKDAYS.map((label, data) => ({ data, label }))];
+
+function estimateLine(e: GameEstimate): string {
+  return `${e.watts} W on average over ${e.hours} h` + (e.leftH != null ? ` · about ${hm(e.leftH)} left at this charge` : "");
+}
+
+/** Battery time per game and the drain in sleep. */
+function Usage({ d }: { d: Partial<BatteryDetails> }) {
+  const games = d.games ?? [];
+  const sleeps: SleepDrain[] = d.sleeps ?? [];
+  return (
+    <DialogControlsSection>
+      <DialogControlsSectionHeader>Battery use</DialogControlsSectionHeader>
+      {d.runningApp && (
+        <InfoField label={`Now: ${appName(d.runningApp)}`}
+          value={d.runningEstimate ? estimateLine(d.runningEstimate) : "measuring (needs 10 minutes on battery)"} />
+      )}
+      {games.length === 0 && !d.runningApp && (
+        <Field focusable label="Per game" description="Play on battery for 10 minutes and the game's battery time shows up here." />
+      )}
+      {games.filter((g) => g.appId !== d.runningApp).map((g) => (
+        <InfoField key={g.appId} label={appName(g.appId)} value={estimateLine(g)} />
+      ))}
+      {sleeps.length > 0 ? (
+        <>
+          {sleeps.slice(-5).reverse().map((s) => (
+            <InfoField key={s.t} label={`Sleep ${s.t}`} value={`${s.wh} Wh in ${hm(s.h)} (${s.w} W)`} />
+          ))}
+        </>
+      ) : (
+        <Field focusable label="Sleep drain" description="Shown after the first sleep of 5 minutes or more on battery." />
+      )}
+      {(games.length > 0 || sleeps.length > 0) && (
+        <ButtonItem layout="below" onClick={() => void mod.action("battery", "clear_usage")}>Clear battery use history</ButtonItem>
+      )}
+    </DialogControlsSection>
+  );
+}
+
 function Battery({ m }: { m: ModuleStatus<BatteryDetails> }) {
   const d = m.details;
   const b = useLive()?.battery;
@@ -127,6 +199,11 @@ function Battery({ m }: { m: ModuleStatus<BatteryDetails> }) {
           {d.fullOnce ? "Cancel the full charge" : "Charge to 100 % once"}
         </ButtonItem>
       )}
+      {d.chargeLimitSupported && (
+        <DropdownItem label="Full charge every week" rgOptions={WEEKDAY_OPTIONS} selectedOption={d.fullWeekday ?? -1}
+          description="Once a week the limit is lifted until the battery is full. Keeps the charge reading accurate with a limit set."
+          onChange={(o) => void mod.action("battery", "set_full_weekday", { weekday: o.data < 0 ? null : o.data })} />
+      )}
       {d.mcuPowersave !== null && (
         <ToggleField label="Controller power saving in sleep" checked={!!d.mcuPowersave}
           description="On: less drain in sleep, but the controller forgets vibration and lighting settings (this plugin re-sends them)."
@@ -150,6 +227,7 @@ export function Power() {
       {cpu && <CpuBoost m={cpu} />}
       {fan && <Fan m={fan} />}
       {bat && <Battery m={bat} />}
+      {bat?.supported && <Usage d={bat.details} />}
     </DialogBody>
   );
 }

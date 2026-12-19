@@ -15,6 +15,7 @@ export const t = {
   lighting: "Lighting",
   power: "Power & battery",
   profiles: "Game profiles",
+  graphics: "Graphics & Windows features",
   news: "News",
   system: "System",
 

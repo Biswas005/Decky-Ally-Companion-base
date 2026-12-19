@@ -10,7 +10,7 @@ import decky  # type: ignore
 
 sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "py_modules"))
 
-from allycompanion import backup, cleanup, userfs, conflicts, deckyfix, device, diagnostics, live, migrate, paths, settings, steam, updater  # noqa: E402
+from allycompanion import backup, cleanup, userfs, conflicts, deckyfix, device, diagnostics, hwcheck, live, migrate, paths, settings, steam, updater  # noqa: E402
 from allycompanion.jacksense import JackSense  # noqa: E402
 from allycompanion.util import run  # noqa: E402
 from allycompanion.module import Context, spawn  # noqa: E402
@@ -223,6 +223,10 @@ class Plugin:
         return await asyncio.to_thread(updater.download_verified, release)
 
     # ---------------------------------------------------------------- diagnostics
+    async def get_hardware_check(self) -> Dict[str, Any]:
+        items = await asyncio.to_thread(hwcheck.run_all)
+        return {"items": items, "text": hwcheck.render_text(items)}
+
     async def get_diagnostics(self) -> Dict[str, Any]:
         d = await asyncio.to_thread(diagnostics.collect, await self.registry.status())
         d["jack"] = {"device": self.jack.path, "events": self.jack.available}

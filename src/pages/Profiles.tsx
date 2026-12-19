@@ -75,6 +75,8 @@ function ThisGame({ appId }: { appId: string }) {
   const light = s?.modules.lighting;
   const vib = s?.modules.vibration;
   const entry: GameProfile = prof?.details.apps?.[appId] ?? {};
+  const bat = s?.modules.battery?.details;
+  const est = bat?.runningApp === appId ? bat?.runningEstimate ?? null : null;
   const name = appName(appId);
   const set = (part: string, values: unknown) => void mod.action("profiles", "set_app", { appId, part, values, name });
   const l = entry.lighting;
@@ -122,6 +124,13 @@ function ThisGame({ appId }: { appId: string }) {
         </>
       )}
       <Performance appId={appId} entry={entry} set={set} />
+      <ButtonItem layout="below" label="Battery saver"
+        description={(est ? `Now: ${est.watts} W${est.leftH != null ? `, about ${est.leftH.toFixed(1)} h left` : ""}. ` : "")
+          + "Sets the most frugal performance profile, CPU boost off, lights off and vibration at 50 % for this game. "
+          + "Frame limit, refresh rate and TDP: Steam's Quick Access → Performance, saved per game there."}
+        onClick={() => void mod.action("profiles", "battery_saver", { appId, name })}>
+        Apply battery saver to this game
+      </ButtonItem>
       <Field focusable label="Sound" description="Per-game speaker presets are set on the Audio page or in the Quick Access panel." />
     </DialogControlsSection>
   );
