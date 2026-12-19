@@ -18,7 +18,8 @@ PLUGIN_BASE="$USER_HOME/homebrew/plugins"
 [ -d "$PLUGIN_BASE" ] || { echo "Decky Loader not found at $PLUGIN_BASE. Install it first: https://decky.xyz" >&2; exit 1; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 echo "Looking up the latest release..."
-TAG="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | grep '"tag_name"' | head -1 | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')"
+# The release page's redirect names the latest tag without GitHub's API rate limit (60 an hour).
+TAG="$(curl -fsS -o /dev/null -w '%{redirect_url}' "https://github.com/$REPO/releases/latest" | sed -n 's#.*/releases/tag/\(v[0-9][0-9A-Za-z.+-]*\)$#\1#p')"
 [ -n "$TAG" ] || { echo "Could not determine the latest release" >&2; exit 1; }
 VERSION="${TAG#v}"; ZIP="ally-companion-$VERSION.zip"; BASE="https://github.com/$REPO/releases/download/$TAG"
 echo "Downloading $ZIP ($TAG)..."

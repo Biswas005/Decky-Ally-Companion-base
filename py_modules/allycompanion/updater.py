@@ -46,6 +46,11 @@ def fetch_latest(repo: str = GITHUB_REPO) -> Optional[Dict[str, Any]]:
              "-H", "X-GitHub-Api-Version: 2022-11-28", url], timeout=30)
     if r.rc == 22 and "error: 404" in r.err:
         return None
+    if r.rc == 22 and ("error: 403" in r.err or "error: 429" in r.err):
+        # GitHub's API allows 60 unauthenticated requests an hour per address, which a shared or
+        # mobile connection runs out of. The release page itself has no such limit; the assets are
+        # verified against the signed SHA256SUMS either way.
+        return fetch_latest_from_page(repo)
     if not r.ok:
         raise RuntimeError(f"GitHub API request failed (rc={r.rc}): {r.err.strip()[:160]}")
     data = json.loads(r.out)
@@ -53,6 +58,31 @@ def fetch_latest(repo: str = GITHUB_REPO) -> Optional[Dict[str, Any]]:
     assets = {a.get("name"): a.get("browser_download_url") for a in data.get("assets", []) or []}
     return {"tag": tag, "version": tag.lstrip("vV"), "assets": assets, "html_url": data.get("html_url"),
             "published_at": data.get("published_at"), "prerelease": bool(data.get("prerelease"))}
+
+
+RELEASE_ASSETS = ("SHA256SUMS", "SHA256SUMS.minisig")
+_TAG_URL = re.compile(r"/releases/tag/(v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.]+)?)$")
+
+
+def fetch_latest_from_page(repo: str = GITHUB_REPO) -> Optional[Dict[str, Any]]:
+    """The latest release from github.com's redirect (no API rate limit); assets by their fixed names."""
+    url = f"https://github.com/{repo}/releases/latest"
+    r = run(["curl", "-sS", "-o", "/dev/null", "--max-time", "20", "-A", USER_AGENT, "-w", "%{http_code} %{redirect_url}",
+             url], timeout=30)
+    if not r.ok:
+        raise RuntimeError(f"GitHub release page request failed (rc={r.rc}): {r.err.strip()[:160]}")
+    code, _, target = r.out.strip().partition(" ")
+    m = _TAG_URL.search(target)
+    if not m:
+        if code in ("200", "404") and not target:
+            return None  # no release yet: the page answers without a redirect
+        raise RuntimeError(f"GitHub API rate limit reached and the release page answered {code}; try again in an hour")
+    tag = m.group(1)
+    version = tag[1:]
+    base = f"https://github.com/{repo}/releases/download/{tag}/"
+    names = (RELEASE_ZIP_TEMPLATE.format(version=version), *RELEASE_ASSETS)
+    return {"tag": tag, "version": version, "assets": {n: base + n for n in names},
+            "html_url": f"https://github.com/{repo}/releases/tag/{tag}", "published_at": None, "prerelease": False}
 
 
 def check_due(state: Dict[str, Any], now: Optional[float] = None) -> bool:

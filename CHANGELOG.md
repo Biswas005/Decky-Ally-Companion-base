@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1 (2026-12-19, fork)
+
+- Update check: when GitHub's API answers 403 or 429 (60 unauthenticated requests an hour per
+  address, easily used up on a shared or mobile connection), the latest release is read from the
+  release page's redirect instead. The download is still checked against the signed SHA256SUMS.
+  `install.sh` uses the release page too.
+
 ## 0.7.0 (2026-12-19, fork)
 
 - Overview: hardware check. Every interface the features need, checked on this handheld, with the

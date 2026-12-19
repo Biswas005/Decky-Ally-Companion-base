@@ -309,3 +309,20 @@ def test_negative_values_reach_busctl_after_the_option_end(monkeypatch):
     monkeypatch.setattr(dbus, "run", lambda cmd, **kw: calls.append(cmd) or util.Result(0, "", ""))
     dbus.set_property("a.b", "/a", "a.b.I", "MaxChargeLevel", "i", -1, user_bus=True)
     assert calls[0][3] == "--" and calls[0][-2:] == ["i", "-1"]
+
+
+def test_rate_limited_api_falls_back_to_the_release_page(monkeypatch):
+    def fake(cmd, **kw):
+        if "api.github.com" in cmd[-1]:
+            return util.Result(22, "", "curl: (22) The requested URL returned error: 403")
+        return util.Result(0, f"302 https://github.com/{updater.GITHUB_REPO}/releases/tag/v1.2.3", "")
+    monkeypatch.setattr(updater, "run", fake)
+    latest = updater.fetch_latest()
+    base = f"https://github.com/{updater.GITHUB_REPO}/releases/download/v1.2.3/"
+    assert latest["version"] == "1.2.3"
+    assert latest["assets"] == {"ally-companion-1.2.3.zip": base + "ally-companion-1.2.3.zip",
+                                "SHA256SUMS": base + "SHA256SUMS", "SHA256SUMS.minisig": base + "SHA256SUMS.minisig"}
+    monkeypatch.setattr(updater, "run", lambda cmd, **kw: util.Result(22, "", "error: 403") if "api." in cmd[-1]
+                        else util.Result(0, "302 https://evil.example/x", ""))
+    with pytest.raises(RuntimeError):
+        updater.fetch_latest()
