@@ -16,7 +16,10 @@
   lights off, vibration 50 %) and shows the game's current draw.
 - New page "Graphics & Windows features": where AMD's and Armoury Crate's features are on SteamOS
   (FSR, sharpening, frame limit, integer scaling, half rate shading, TDP, Steam Input) and which
-  are not possible there (AFMF, VSR, Anti-Lag, FSR 4), with the closest alternatives.
+  are not possible there (AFMF, VSR, Anti-Lag), with the closest alternatives.
+- FSR 4: a switch on that page puts `PROTON_FSR4_UPGRADE=1` in the running game's launch options,
+  so Proton-GE or proton-cachyos upgrade its FSR 3.1+ to FSR 4.1 (AMD lists the Ryzen Z2 A for
+  FSR 4.1; on Linux with RDNA 2 it is a community route).
 
 ## 0.6.0 (2026-12-19, fork: Biswas005/Decky-Ally-Companion-base)
 
