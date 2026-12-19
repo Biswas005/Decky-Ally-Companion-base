@@ -4,8 +4,10 @@ import { FaGamepad } from "react-icons/fa";
 import { startAcButton, stopAcButton } from "./acButton";
 import { startAppWatcher, stopAppWatcher } from "./appWatcher";
 import { QuickAccess, selectCurrentPanel } from "./components/QuickAccess";
+import { startIdleWatch } from "./idleWatch";
 import { stopLayoutPatch, syncLayoutPatch } from "./layoutPatch";
 import { ROUTE } from "./navigation";
+import { startPowerScope } from "./powerScope";
 import { addSettingsEntry, removeSettingsEntry } from "./settingsEntry";
 import { Fullscreen } from "./pages/Fullscreen";
 import { connectEvents, disconnectEvents, store } from "./store";
@@ -17,6 +19,8 @@ export default definePlugin(() => {
   // The UI half of the gamepad layout module lives in Steam's process: follow the switch.
   const unsubscribe = store.subscribe(() => void syncLayoutPatch());
   connectEvents();
+  const stopPowerScope = startPowerScope();
+  const stopIdleWatch = startIdleWatch();
   startAcButton();
   startAppWatcher();
   addSettingsEntry();
@@ -33,6 +37,8 @@ export default definePlugin(() => {
       removeSettingsEntry();
       stopAppWatcher();
       stopAcButton();
+      stopIdleWatch();
+      stopPowerScope();
       stopLayoutPatch();
       disconnectEvents();
       routerHook.removeRoute(ROUTE);

@@ -1,12 +1,14 @@
-import { ButtonItem, DialogBody, DialogControlsSection, DialogControlsSectionHeader, DropdownItem, Field, SliderField, ToggleField } from "@decky/ui";
+import { ButtonItem, DialogBody, DialogControlsSection, DialogControlsSectionHeader, DropdownItem, SliderField, ToggleField } from "@decky/ui";
 import { useEffect, useState } from "react";
 import { appName } from "../appWatcher";
 import { type Curve, CurveEditor } from "../components/CurveEditor";
 import { isActive } from "../components/ModuleRow";
+import { PowerSourceRows } from "../components/PowerSource";
+import { SOURCE_LABEL } from "../powerScope";
 import { useDebounced } from "../hooks/useDebounced";
 import { confirm } from "../steamRestart";
 import { mod, usePluginState } from "../store";
-import type { AudioDetails, GameProfile, OperatingModeValues, PerAppPreset } from "../types";
+import type { AudioDetails, GameProfile, OperatingModeValues, PerAppPreset, PowerProfile, PowerSource, ProfilesDetails } from "../types";
 import { presetLabel } from "./Audio";
 import { MODES, pickColor, Swatch } from "./Lighting";
 
@@ -22,7 +24,42 @@ function summary(e: GameProfile | undefined, audioEntry: PerAppPreset | undefine
   if (e?.performance) parts.push(e.performance.profile);
   if (e?.cpuBoost) parts.push(`boost ${e.cpuBoost.boost ? "on" : "off"}`);
   if (e?.fan) parts.push("own fan curve");
+  if (e?.mode?.smt === false) parts.push("SMT off");
+  if (e?.mode?.epp) parts.push(`EPP ${e.mode.epp.replace("_", " ")}`);
   return parts.join(" · ");
+}
+
+function displaySummary(p: PowerProfile): string {
+  const d = p.display;
+  if (!d) return "";
+  return [d.brightness != null ? `brightness ${d.brightness} %` : "", d.refresh ? `${d.refresh} Hz` : "",
+    d.fps != null ? (d.fps ? `${d.fps} fps` : "no frame limit") : "", d.vrr != null ? `VRR ${d.vrr ? "on" : "off"}` : ""]
+    .filter(Boolean).join(" · ");
+}
+
+/** What each power source sets, with a reset; the controls themselves are on the panel and the pages. */
+function PowerSources({ d }: { d: ProfilesDetails }) {
+  const reset = async (src: PowerSource) => {
+    if (!(await confirm("Reset", `Clear the ${SOURCE_LABEL[src].toLowerCase()} settings? Your general settings apply then.`, "Clear"))) return;
+    for (const part of Object.keys(d.power?.[src] ?? {})) await mod.action("profiles", "set_power", { source: src, part, values: null });
+  };
+  return (
+    <DialogControlsSection>
+      <DialogControlsSectionHeader>Battery and charger</DialogControlsSectionHeader>
+      <PowerSourceRows />
+      {d.powerSplit && (["battery", "ac"] as PowerSource[]).map((src) => {
+        const p = d.power?.[src] ?? {};
+        const text = [summary(p, undefined, {}), displaySummary(p)]
+          .filter(Boolean).join(" · ");
+        return text ? (
+          <ButtonItem key={src} layout="inline" label={`${SOURCE_LABEL[src]}${src === d.powerSource ? " (now)" : ""}`} description={text}
+            onClick={() => void reset(src)}>
+            Clear
+          </ButtonItem>
+        ) : null;
+      })}
+    </DialogControlsSection>
+  );
 }
 
 const BOOST = [
@@ -167,7 +204,6 @@ function ThisGame({ appId }: { appId: string }) {
         onClick={() => void mod.action("profiles", "battery_saver", { appId, name })}>
         Apply battery saver to this game
       </ButtonItem>
-      <Field focusable label="Sound" description="Per-game speaker presets are set on the Audio page or in the Quick Access panel." />
     </DialogControlsSection>
   );
 }
@@ -188,15 +224,10 @@ export function Profiles() {
   const ids = Array.from(new Set([...Object.keys(apps), ...Object.keys(audioApps)])).filter((id) => id !== appId);
   return (
     <DialogBody>
-      {appId ? <ThisGame appId={appId} /> : (
-        <DialogControlsSection>
-          <Field focusable label="No game is running"
-            description="Start a game and open this page to give it its own operating mode and TDP, lighting, vibration, CPU boost and fan curve." />
-        </DialogControlsSection>
-      )}
-      <DialogControlsSection>
+      <PowerSources d={prof.details as ProfilesDetails} />
+      {appId && <ThisGame appId={appId} />}
+      {ids.length > 0 && <DialogControlsSection>
         <DialogControlsSectionHeader>Saved games</DialogControlsSectionHeader>
-        {ids.length === 0 && <Field focusable label="None yet" />}
         {ids.map((id) => {
           const audioEntry = audioApps[id];
           const label = apps[id]?.name || audioEntry?.name || appName(id);
@@ -207,7 +238,7 @@ export function Profiles() {
             </ButtonItem>
           );
         })}
-      </DialogControlsSection>
+      </DialogControlsSection>}
     </DialogBody>
   );
 }

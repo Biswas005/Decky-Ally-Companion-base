@@ -23,6 +23,10 @@ was active before and the default limits. Everything is runtime state: a reboot 
 The GPU clock (Manual only, 0 = automatic) goes through steamos-manager's GpuPerformanceLevel1, or the
 amdgpu overdrive table (pp_od_clk_voltage) where steamos-manager does not offer it. VRAM (the UMA frame
 buffer) is the asus-armoury apu_mem attribute and needs a reboot.
+
+CPU threads (SMT on or off, /sys/devices/system/cpu/smt/control) and the CPU energy preference
+(amd-pstate's energy_performance_preference on every policy) go with any mode; "leave" (None) keeps
+what the system set, and the value from before comes back when they are set to leave again.
 """
 from __future__ import annotations
 
@@ -52,6 +56,10 @@ PROFILE_CHOICES = "sys/firmware/acpi/platform_profile_choices"
 ARMOURY = "sys/class/firmware-attributes/asus-armoury/attributes"
 PPT = ("ppt_pl1_spl", "ppt_pl2_sppt", "ppt_pl3_fppt")
 DRM_GLOB = "sys/class/drm/card[0-9]/device"
+SMT_FILE = "sys/devices/system/cpu/smt/control"
+EPP_GLOB = "sys/devices/system/cpu/cpufreq/policy[0-9]*/energy_performance_preference"
+EPP_AVAILABLE = "sys/devices/system/cpu/cpufreq/policy0/energy_performance_available_preferences"
+EPP_VALUES = ("default", "performance", "balance_performance", "balance_power", "power")
 TDP_IFACE = f"{STEAMOS_MANAGER_BUS}.TdpLimit1"
 PERF_IFACE = f"{STEAMOS_MANAGER_BUS}.PerformanceProfile1"
 GPU_IFACE = f"{STEAMOS_MANAGER_BUS}.GpuPerformanceLevel1"
@@ -82,7 +90,35 @@ def clean_values(values: Any) -> Optional[Dict[str, Any]]:
         out["tdp"] = _int(values.get("tdp"), 1, 60, 15)
         out["boost"] = _int(values.get("boost"), 0, 80, 0)  # 0: same as the sustained limit
         out["gpuClock"] = _int(values.get("gpuClock"), 0, 4000, 0)  # 0: automatic
+    if isinstance(values.get("smt"), bool):
+        out["smt"] = values["smt"]
+    if values.get("epp") in EPP_VALUES:
+        out["epp"] = values["epp"]
     return out
+
+
+# ------------------------------------------------------------------ CPU threads and energy preference
+def smt_state() -> Optional[str]:
+    """on, off, forceoff, notsupported, notimplemented; None: no SMT control."""
+    return sysfs.read_str(sysfs.p(SMT_FILE))
+
+
+def epp_options() -> List[str]:
+    raw = sysfs.read_str(sysfs.p(EPP_AVAILABLE)) or ""
+    return [v for v in raw.split() if v in EPP_VALUES]
+
+
+def epp_current() -> Optional[str]:
+    files = sysfs.sorted_glob(EPP_GLOB)
+    return sysfs.read_str(files[0]) if files else None
+
+
+def write_epp(value: str) -> int:
+    n = 0
+    for f in sysfs.sorted_glob(EPP_GLOB):
+        if sysfs.try_write(f, value, "[operating_mode]"):
+            n += 1
+    return n
 
 
 # ------------------------------------------------------------------ platform profile
@@ -296,8 +332,9 @@ def vram_info() -> Optional[Dict[str, Any]]:
 class OperatingMode(Module):
     id = "operating_mode"
     title = "Operating mode"
-    defaults: Dict[str, Any] = {"mode": "auto", "tdp": 15, "boost": 0, "gpuClock": 0,
-                                "baseline": None, "tdpWritten": False, "gpuWritten": False}
+    defaults: Dict[str, Any] = {"mode": "auto", "tdp": 15, "boost": 0, "gpuClock": 0, "smt": None, "epp": None,
+                                "baseline": None, "tdpWritten": False, "gpuWritten": False,
+                                "smtBaseline": None, "eppBaseline": None}
 
     def __init__(self) -> None:
         super().__init__()
@@ -316,13 +353,25 @@ class OperatingMode(Module):
         cfg["gpuClock"] = _int(cfg.get("gpuClock"), 0, 4000, 0)
         b = cfg.get("baseline")
         cfg["baseline"] = b if isinstance(b, str) and re.match(r"^[a-z0-9_-]{1,32}$", b) else None
+        for key in ("smt", "smtBaseline"):
+            v = cfg.get(key)
+            cfg[key] = v if isinstance(v, bool) or (key == "smtBaseline" and v in ("on", "off")) else None
+        for key in ("epp", "eppBaseline"):
+            cfg[key] = cfg.get(key) if cfg.get(key) in EPP_VALUES else None
 
     def wanted(self) -> Dict[str, Any]:
-        """The mode in force: the running game's profile, else the setting."""
-        if self._override:
-            return self._override
-        return clean_values({"mode": self.cfg.get("mode", "auto"), "tdp": self.cfg.get("tdp"),
-                             "boost": self.cfg.get("boost"), "gpuClock": self.cfg.get("gpuClock")}) or {"mode": "auto"}
+        """The mode in force: a profile (game or power source), else the setting. CPU threads and the
+        energy preference come from the setting when the profile leaves them out."""
+        base = clean_values({"mode": self.cfg.get("mode", "auto"), "tdp": self.cfg.get("tdp"),
+                             "boost": self.cfg.get("boost"), "gpuClock": self.cfg.get("gpuClock"),
+                             "smt": self.cfg.get("smt"), "epp": self.cfg.get("epp")}) or {"mode": "auto"}
+        if not self._override:
+            return base
+        out = dict(self._override)
+        for key in ("smt", "epp"):
+            if key not in out and key in base:
+                out[key] = base[key]
+        return out
 
     def set_options(self, opts: Dict[str, Any]) -> bool:
         values: Dict[str, Any] = {}
@@ -331,6 +380,10 @@ class OperatingMode(Module):
         for key, (lo, hi) in (("tdp", (1, 60)), ("boost", (0, 80)), ("gpuClock", (0, 4000))):
             if key in opts:
                 values[key] = _int(opts[key], lo, hi, self.cfg.get(key, 0))
+        if "smt" in opts and (opts["smt"] is None or isinstance(opts["smt"], bool)):
+            values["smt"] = opts["smt"]
+        if "epp" in opts and (opts["epp"] is None or opts["epp"] in EPP_VALUES):
+            values["epp"] = opts["epp"]
         if values:
             self.update_cfg(values)
         return bool(values) and self._override is None
@@ -383,6 +436,7 @@ class OperatingMode(Module):
         available, via = profiles_available()
         if mode == "auto":
             self._restore_sync()
+            self._cpu_sync(w)
             return
         if self.cfg.get("baseline") is None:
             self.update_cfg({"baseline": get_profile()})
@@ -415,6 +469,32 @@ class OperatingMode(Module):
                     raise RuntimeError("the GPU clock cannot be set on this device")
                 write_gpu(max(g["min"], min(g["max"], gpu)), g)
                 self.update_cfg({"gpuWritten": True})
+        self._cpu_sync(w)
+
+    def _cpu_sync(self, w: Dict[str, Any]) -> None:
+        """SMT and energy preference as wanted; "leave" puts back the value from before."""
+        smt, state = w.get("smt"), smt_state()
+        if smt is not None and state in ("on", "off"):
+            if self.cfg.get("smtBaseline") is None:
+                self.update_cfg({"smtBaseline": state})
+            want = "on" if smt else "off"
+            if state != want:
+                sysfs.write_str(sysfs.p(SMT_FILE), want)
+                logger.info("[operating_mode] SMT %s", want)
+        elif smt is None and self.cfg.get("smtBaseline") in ("on", "off"):
+            if state in ("on", "off") and state != self.cfg["smtBaseline"]:
+                sysfs.try_write(sysfs.p(SMT_FILE), self.cfg["smtBaseline"], "[operating_mode]")
+            self.update_cfg({"smtBaseline": None})
+        epp, now = w.get("epp"), epp_current()
+        if epp is not None and now is not None:
+            if self.cfg.get("eppBaseline") is None and now in EPP_VALUES:
+                self.update_cfg({"eppBaseline": now})
+            if now != epp and write_epp(epp):
+                logger.info("[operating_mode] energy preference %s", epp)
+        elif epp is None and self.cfg.get("eppBaseline"):
+            if now is not None and now != self.cfg["eppBaseline"]:
+                write_epp(self.cfg["eppBaseline"])
+            self.update_cfg({"eppBaseline": None})
 
     def _restore_sync(self) -> None:
         if self.cfg.get("tdpWritten"):
@@ -433,6 +513,7 @@ class OperatingMode(Module):
     async def revert(self) -> None:
         async with self._lock:
             await asyncio.to_thread(self._restore_sync)
+            await asyncio.to_thread(self._cpu_sync, {"mode": "auto"})
 
     # ------------------------------------------------------------- keeping it applied
     def _sync_watchdog(self) -> None:
@@ -468,7 +549,8 @@ class OperatingMode(Module):
                 logger.warning("[operating_mode] check failed: %s", e)
 
     def _later(self, delay: float) -> None:
-        if self.wanted()["mode"] == "auto":
+        w = self.wanted()
+        if w["mode"] == "auto" and "smt" not in w and "epp" not in w:
             return
         if self._later_task is not None and not self._later_task.done():
             self._later_task.cancel()
@@ -484,7 +566,9 @@ class OperatingMode(Module):
             self._later(EVENT_SETTLE_S)
 
     async def start(self) -> None:
-        if self.wanted()["mode"] != "auto" or self.cfg.get("baseline") or self.cfg.get("tdpWritten"):
+        w = self.wanted()
+        if w["mode"] != "auto" or self.cfg.get("baseline") or self.cfg.get("tdpWritten") or "smt" in w or "epp" in w \
+                or self.cfg.get("smtBaseline") or self.cfg.get("eppBaseline"):
             await self.apply_now()
         if self.ctx and self.ctx.uevent:
             self.ctx.uevent.subscribe("power_supply", self._on_power_event)
@@ -527,7 +611,8 @@ class OperatingMode(Module):
                       for m in MODES],
             "profile": get_profile(), "profiles": available, "profileVia": via,
             "tdpInfo": tdp_info(), "gpu": gpu_info(), "vram": vram_info(), "how": self._last_how,
-            "rewrites": self._rewrites,
+            "rewrites": self._rewrites, "smt": self.cfg.get("smt"), "epp": self.cfg.get("epp"),
+            "smtState": smt_state(), "eppNow": epp_current(), "eppOptions": epp_options(),
         }
 
     def refine(self, state: str, message: str, details: Dict[str, Any]) -> Tuple[str, str]:
@@ -538,5 +623,5 @@ class OperatingMode(Module):
         if w.get("mode") == "manual":
             label += f" {w.get('tdp')} W"
         if details.get("override"):
-            label += " (game profile)"
+            label += " (profile)"
         return state, label

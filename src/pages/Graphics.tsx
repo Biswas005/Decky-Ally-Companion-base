@@ -11,53 +11,6 @@ import { confirm, restartSteam } from "../steamRestart";
 import { mod, useModule, usePluginState } from "../store";
 import type { GraphicsDetails, ModuleStatus } from "../types";
 
-/** Where the Windows-side features live on SteamOS when they are Steam's own, or why they don't exist. */
-interface Row { name: string; where: string }
-
-const STEAM_OWN: Row[] = [
-  { name: "FSR 1 / Radeon Super Resolution (RSR), NIS",
-    where: "Ally Companion's Quick Access panel → Display → Scaling filter (Steam's own setting). Set the game below 1080p to use it; the sharpness slider is there too." },
-  { name: "Radeon Chill / frame rate target",
-    where: "Ally Companion's Quick Access panel → Display → Frame limit and refresh rate (Steam's own settings, saved per game by Steam)." },
-  { name: "Integer scaling, TDP",
-    where: "Ally Companion's Quick Access panel: Scaling mode, and Operating mode → Manual for the TDP." },
-  { name: "Performance overlay and recording",
-    where: "Ally Companion's Quick Access panel → Display → Performance overlay, and Steam Game Recording." },
-];
-
-const NOT_POSSIBLE: Row[] = [
-  { name: "AMD Fluid Motion Frames (AFMF) itself",
-    where: "Part of AMD's Windows driver. Frame generation below uses lsfg-vk instead; FSR 3 frame generation works in games that ship it." },
-  { name: "Xbox Game Bar, Game Pass app",
-    where: "Windows only." },
-];
-
-const ARMOURY: Row[] = [
-  { name: "Command Center",
-    where: "Ally Companion's Quick Access panel: operating mode, manual TDP, resolution, refresh rate, frame limit, brightness, scaling, overlay, live monitor and quick switches. The Armoury Crate button opens it (Controller page)." },
-  { name: "Operating modes (Silent, Performance, Turbo, Manual)",
-    where: "Quick Access panel and Power & battery page; per game under Game profiles here or with \"Only for this game\" in the panel." },
-  { name: "Back buttons and Armoury Crate button",
-    where: "Controller page: screenshot, Quick Access, Steam menu, keyboard and more on each back button; the Armoury Crate button opens Ally Companion (short press: panel, long press: settings page). Per-game mapping stays in Steam Input." },
-  { name: "VRAM (UMA frame buffer)",
-    where: "Power & battery page → Operating mode, where the firmware offers it (asus-armoury apu_mem). Needs a reboot." },
-  { name: "Gyro, stick deadzones, trigger ranges",
-    where: "Steam Input per game. The gyro fix on the Controller page makes Steam read the axes the right way." },
-  { name: "GameVisual colour modes",
-    where: "Per game below: Vivid, Warm, Cool, Cinema and eSports. For every app at once: Steam Settings → Display → colour." },
-  { name: "Lighting (Aura)",
-    where: "Lighting page: static, breathing, colour cycle, rainbow, duality (one colour per stick), battery level, charge display." },
-  { name: "Battery care, 80 % limit, full charge",
-    where: "Power & battery page: charge limit, charge to 100 % once, full charge every week." },
-  { name: "Travel mode",
-    where: "Power & battery page: buttons no longer wake the handheld in a bag, the controller sleeps deeper and the lights go off." },
-  { name: "Stick calibration",
-    where: "Controller page: a drift check that measures both sticks at rest and suggests a Steam Input deadzone. Writing a new calibration to the controller is left to Armoury Crate on Windows: the Linux driver has no calibration interface and a wrong one would stay in the controller." },
-];
-
-function Rows({ rows }: { rows: Row[] }) {
-  return <>{rows.map((r) => <Field key={r.name} focusable label={r.name} description={r.where} />)}</>;
-}
 
 // ------------------------------------------------------------------ tools
 function ToolRow({ g, tool, label, installed, detail, description, removeArg }: {
@@ -96,19 +49,15 @@ function Tools({ m }: { m: ModuleStatus<GraphicsDetails> }) {
   const ls = lsfg?.lossless;
   return (
     <DialogControlsSection>
-      <DialogControlsSectionHeader>Tools</DialogControlsSectionHeader>
-      <Field focusable label="Installed in your home folder only"
-        description="Nothing of the system is changed, so this works the same on SteamOS and Bazzite and survives OS updates. Every download is checked against a pinned or published checksum." />
+      <DialogControlsSectionHeader>Tools · installed in your home folder only</DialogControlsSectionHeader>
       {t.error && <Field focusable label="Tool status not available" description={t.error} />}
       {m.message && m.state === "error" && <Field focusable label="Last install failed" description={m.message} />}
       {ge && (
         <ToolRow g={g} tool="geproton" label="GE-Proton" installed={false}
           detail={geFound(ge)}
           description={ge.installed ? "Install adds the newest GE-Proton next to these. Restart Steam after installing so games can use it."
-            : "Needed for the FSR 4 upgrade (proton-cachyos or Proton-EM work too). Restart Steam after installing."} />
-      )}
-      {ge && !ge.installed && !!ge.searched?.length && (
-        <Field focusable label="Looked for GE-Proton in" description={ge.searched.join(", ")} />
+            : "Needed for the FSR 4 upgrade (proton-cachyos or Proton-EM work too). Restart Steam after installing."
+              + (ge.searched?.length ? ` Looked in ${ge.searched.join(", ")}.` : "")} />
       )}
       {ge?.installed && ge.versions.length > 1 && (
         <ToolRow g={g} tool="geproton" label={`Remove ${ge.versions[ge.versions.length - 1]}`} installed={true}
@@ -121,13 +70,11 @@ function Tools({ m }: { m: ModuleStatus<GraphicsDetails> }) {
             : !ls.branchOk ? `Lossless Scaling is installed; in its Properties → Betas pick "lsfg-vk" (now: ${ls.branch}).`
             : ls.dll ? "Lossless Scaling is ready." : "Lossless Scaling is on the lsfg-vk branch; let Steam finish its update."} />
       )}
-      {vkb && (vkb.system ? (
-        <Field focusable label="vkBasalt (sharpening)" description="Part of this system already." />
-      ) : (
+      {vkb && !vkb.system && (
         <ToolRow g={g} tool="vkbasalt" label="vkBasalt (sharpening)" installed={vkb.installed}
           detail={vkb.installed ? `Version ${vkb.version}.` : "Not installed."}
           description="Contrast adaptive sharpening, like Radeon Image Sharpening, for games set below." />
-      ))}
+      )}
       <ButtonItem layout="below" description="Steam only sees newly installed GE-Proton versions after a restart."
         onClick={() => void restartSteam()}>
         Restart Steam
@@ -160,14 +107,7 @@ function ThisGame({ g }: { g: GraphicsDetails }) {
     void compatTools(appId).then(setTools);
     void readResolution(appId).then(setRes);
   }, [appId, tick]);
-  if (!appId) {
-    return (
-      <DialogControlsSection>
-        <DialogControlsSectionHeader>Per game</DialogControlsSectionHeader>
-        <Field focusable label="Start a game once" description="Games you play show up here, so each can get its own frame generation, sharpening, FSR 4 and render resolution." />
-      </DialogControlsSection>
-    );
-  }
+  if (!appId) return null; // games show up here once they ran
   const opts = readLaunchOptions(appId);
   const tool = readCompatTool(appId) ?? "";
   const geTools = fsr4Tools(tools);
@@ -196,10 +136,10 @@ function ThisGame({ g }: { g: GraphicsDetails }) {
     <DialogControlsSection>
       <DialogControlsSectionHeader>Per game</DialogControlsSectionHeader>
       <DropdownItem label="Game" rgOptions={ids.map((id) => ({ data: id, label: `${appName(id)}${id === running ? " (running)" : ""}` }))}
-        selectedOption={appId} onChange={(o) => setPicked(o.data)} />
+        selectedOption={appId} onChange={(o) => setPicked(o.data)}
+        description={opts == null ? "Open this game's page in the library once so Steam loads its settings, then come back."
+          : appId === running ? "Changes apply on the game's next start: quit and start it again." : "Changes apply on the game's next start."} />
       {error && <Field focusable label="Steam refused the change" description={error} />}
-      {opts == null && <Field focusable label="Open this game's page in the library once" description="Steam loads a game's settings there; then come back." />}
-      <Field focusable label="When changes apply" description={appId === running ? "On the game's next start. Quit and start it again." : "On the game's next start."} />
 
       <ToggleField label="Use GE-Proton" checked={onGe} disabled={!geTools.length && !onGe}
         description={geTools.length ? `Compatibility tool: ${onGe ? tool : tool || "Steam's default"}. Needed for FSR 4.`
@@ -254,19 +194,6 @@ function Sharpness({ g }: { g: GraphicsDetails }) {
   );
 }
 
-function Driver({ g }: { g: GraphicsDetails }) {
-  return (
-    <DialogControlsSection>
-      <DialogControlsSectionHeader>Graphics driver</DialogControlsSectionHeader>
-      <Field focusable label="Mesa (RADV)" description={g.mesa ?? "version not found"} />
-      <Field focusable label="Anti-Lag"
-        description={g.antiLag ? "Built into this driver (VK_AMD_anti_lag): games and Proton builds that support AMD Anti-Lag use it automatically."
-          : g.antiLag === false ? "Arrives with Mesa 26.3 in a SteamOS or Bazzite update. Until then: a lower frame limit and 120 Hz cut input lag most."
-          : "Unknown driver version."} />
-    </DialogControlsSection>
-  );
-}
-
 export function Graphics() {
   const m = useModule("graphics");
   const g = m?.details as GraphicsDetails | undefined;
@@ -277,21 +204,8 @@ export function Graphics() {
           <Tools m={m as ModuleStatus<GraphicsDetails>} />
           <ThisGame g={g} />
           <Sharpness g={g} />
-          <Driver g={g} />
         </>
       )}
-      <DialogControlsSection>
-        <DialogControlsSectionHeader>Already in Steam's Quick Access menu</DialogControlsSectionHeader>
-        <Rows rows={STEAM_OWN} />
-      </DialogControlsSection>
-      <DialogControlsSection>
-        <DialogControlsSectionHeader>Not available on SteamOS</DialogControlsSectionHeader>
-        <Rows rows={NOT_POSSIBLE} />
-      </DialogControlsSection>
-      <DialogControlsSection>
-        <DialogControlsSectionHeader>Armoury Crate features</DialogControlsSectionHeader>
-        <Rows rows={ARMOURY} />
-      </DialogControlsSection>
     </DialogBody>
   );
 }

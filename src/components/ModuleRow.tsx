@@ -40,6 +40,8 @@ export function ModuleToggle({ m, label, description, onChange }: {
   );
 }
 
+/** A value row; nothing at all while the value is unknown. */
 export function InfoField({ label, value }: { label: string; value: string | number | null | undefined }) {
-  return <Field label={label} focusable>{value === null || value === undefined || value === "" ? "–" : String(value)}</Field>;
+  if (value === null || value === undefined || value === "") return null;
+  return <Field label={label} focusable>{String(value)}</Field>;
 }

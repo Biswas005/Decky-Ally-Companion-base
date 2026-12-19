@@ -18,7 +18,7 @@ from .constants import PLUGIN_NAME
 TRANSIENT = {"news": ("items", "fetchedAt", "lastAttempt", "error", "channel", "notified"),
              "battery": ("fullOnce", "history"),
              "profiles": ("perfBaseline",),
-             "operating_mode": ("baseline", "tdpWritten", "gpuWritten")}
+             "operating_mode": ("baseline", "tdpWritten", "gpuWritten", "smtBaseline", "eppBaseline")}
 NAME = re.compile(r"^ally-companion-\d{8}-\d{6}\.json$")
 MAX_SIZE = 1 << 20
 

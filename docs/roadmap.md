@@ -93,6 +93,14 @@ audio setup from scratch (ASUS download, venv, 15 presets) finishes in about 30 
 
 ## Open
 
+- **1.0.0 on an RC73YA (fork)**: not verified on hardware yet. To check: the panel's EDID (vendor,
+  product, range descriptor) and that gamescope takes the generated profile (refresh rate slider or
+  frame limits in Steam after a restart, the panel switching rates without flicker at 48–120 Hz);
+  Steam's controller state events for the idle timeout (no false input from the gyro at rest); the
+  power source switch on plugging in and out (mode, lighting and display values change within a
+  second or two); SMT and EPP files on the Z2 A; panel overdrive (whether asus-armoury offers it on
+  this board).
+
 - **0.10.0 on an RC73YA (fork)**: not verified on hardware yet. To check: which platform profiles the
   firmware offers (`quiet balanced performance` expected) and that Silent/Turbo change the power
   draw; Manual TDP through `power1_cap`/`power2_cap` (the draw follows the slider; the watchdog does

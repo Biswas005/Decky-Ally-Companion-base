@@ -8,6 +8,12 @@ so the one active at game start is restored when the game ends. Per-game speaker
 with the audio module (its perApp list), which the UI shows next to these. Every part is checked
 like the module's own setting when it is stored, whether it comes from the UI or a file.
 
+Battery and charger: with "powerSplit" on, every part can also be set per power source
+(power.ac, power.battery). The current source's parts apply when no game part covers them; a
+game's part is laid over the source's one key by key. A "display" part (brightness, refresh rate,
+frame limit, VRR) goes to the frontend as a "power_display" event when the source changes, since
+those are Steam's settings. The source follows power_supply uevents.
+
 "Battery saver" fills a game's profile in one step: Silent mode (or else the most frugal performance
 profile that steamos-manager offers), CPU boost off, the rings off and grip vibration at 50 %. Frame
 limit and refresh rate stay with Steam's own per-game settings, which the panel sets.
@@ -24,6 +30,7 @@ from ..log import logger
 from ..module import Module
 from .fan import sanitize as sanitize_curve
 from .lighting import clean_values as clean_light
+from .lighting import on_charger
 from .operating_mode import clean_values as clean_mode
 from .vibration import clamp
 
@@ -31,6 +38,8 @@ from .vibration import clamp
 OVERRIDES = {"mode": "operating_mode", "lighting": "lighting", "vibration": "vibration", "cpuBoost": "cpu_boost",
              "fan": "fan"}
 PARTS = (*OVERRIDES, "performance")
+POWER_PARTS = (*PARTS, "display")
+SOURCES = ("ac", "battery")
 PERF_IFACE = f"{STEAMOS_MANAGER_BUS}.PerformanceProfile1"
 APP_ID = re.compile(r"^\d{1,20}$")
 PERF_PROFILE = re.compile(r"^[a-z0-9_-]{1,32}$")
@@ -45,10 +54,32 @@ def saver_profile(available: Any) -> Optional[str]:
     return None
 
 
+def _num(v: Any, lo: int, hi: int) -> Optional[int]:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v:
+        return None
+    return max(lo, min(hi, int(round(v))))
+
+
+def clean_display(values: Any) -> Optional[Dict[str, Any]]:
+    """Steam display settings of a power source: brightness %, refresh Hz, frame limit (0: off), VRR."""
+    if not isinstance(values, dict):
+        return None
+    out: Dict[str, Any] = {}
+    for key, lo, hi in (("brightness", 0, 100), ("refresh", 30, 240), ("fps", 0, 240)):
+        n = _num(values.get(key), lo, hi)
+        if n is not None:
+            out[key] = n
+    if isinstance(values.get("vrr"), bool):
+        out["vrr"] = values["vrr"]
+    return out or None
+
+
 def clean_part(part: str, values: Any) -> Optional[Dict[str, Any]]:
     """One part of a game profile, checked like the module's own setting; None: not usable."""
     if not isinstance(values, dict):
         return None
+    if part == "display":
+        return clean_display(values)
     if part == "mode":
         return clean_mode(values)
     if part == "lighting":
@@ -82,6 +113,32 @@ def clean_apps(apps: Any) -> Dict[str, Any]:
     return out
 
 
+def clean_power(power: Any) -> Dict[str, Dict[str, Any]]:
+    out: Dict[str, Dict[str, Any]] = {src: {} for src in SOURCES}
+    for src in SOURCES:
+        entry = power.get(src) if isinstance(power, dict) else None
+        for p in POWER_PARTS:
+            v = clean_part(p, entry.get(p)) if isinstance(entry, dict) else None
+            if v is not None:
+                out[src][p] = v
+    return out
+
+
+def layer(base: Optional[Dict[str, Any]], top: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """A game entry laid over a power source's parts, part by part and key by key."""
+    if not base:
+        return top
+    out: Dict[str, Any] = {}
+    for p in PARTS:
+        b, t = (base or {}).get(p), (top or {}).get(p)
+        if b and t:
+            merged = clean_part(p, {**b, **t})
+            out[p] = merged if merged is not None else t
+        elif b or t:
+            out[p] = t or b
+    return out or None
+
+
 def get_perf_profile() -> Optional[str]:
     v = dbus.try_get_property(STEAMOS_MANAGER_BUS, STEAMOS_MANAGER_PATH, PERF_IFACE, "PerformanceProfile", user_bus=True)
     return str(v) if v else None
@@ -94,20 +151,39 @@ def set_perf_profile(profile: str) -> None:
 class Profiles(Module):
     id = "profiles"
     title = "Game profiles"
-    defaults = {"apps": {}, "perfBaseline": None}
+    defaults = {"apps": {}, "perfBaseline": None, "power": {"ac": {}, "battery": {}}, "powerSplit": False}
 
     def __init__(self) -> None:
         super().__init__()
         self.running_app: Optional[str] = None
         self._perf_profiles: Optional[list] = None
+        self.source = "ac"  # current power source: ac or battery
 
     def normalize(self, cfg: Dict[str, Any]) -> None:
         cfg["apps"] = clean_apps(cfg.get("apps"))
+        cfg["power"] = clean_power(cfg.get("power"))
+        cfg["powerSplit"] = cfg.get("powerSplit") is True
         b = cfg.get("perfBaseline")
         cfg["perfBaseline"] = b if isinstance(b, str) and PERF_PROFILE.match(b) else None
 
     def actions(self):
-        return {"set_app": self.set_app, "remove_app": self.remove_app, "battery_saver": self.battery_saver}
+        return {"set_app": self.set_app, "remove_app": self.remove_app, "battery_saver": self.battery_saver,
+                "set_power": self.set_power, "set_power_split": self.set_power_split}
+
+    def power(self) -> Dict[str, Dict[str, Any]]:
+        return clean_power(self.cfg.get("power"))
+
+    def split(self) -> bool:
+        return self.cfg.get("powerSplit") is True
+
+    def merged(self, app_id: Optional[str]) -> Optional[Dict[str, Any]]:
+        """What applies now: the game's parts over the current power source's parts."""
+        entry = self.apps().get(app_id) if app_id else None
+        base = self.power().get(self.source) if self.split() else None
+        return layer(base, entry)
+
+    def display(self) -> Optional[Dict[str, Any]]:
+        return self.power().get(self.source, {}).get("display") if self.split() else None
 
     def apps(self) -> Dict[str, Any]:
         a = self.cfg.get("apps")
@@ -119,16 +195,44 @@ class Profiles(Module):
                                       "AvailablePerformanceProfiles", user_bus=True)
             self._perf_profiles = [str(x) for x in v] if isinstance(v, list) else []
         return {"apps": self.apps(), "runningApp": self.running_app, "performanceProfiles": self._perf_profiles,
-                "performanceProfile": get_perf_profile()}
+                "performanceProfile": get_perf_profile(), "power": self.power(), "powerSplit": self.split(),
+                "powerSource": self.source}
 
     async def start(self) -> None:
+        self.source = "ac" if await asyncio.to_thread(on_charger) else "battery"
         # a game's profile may still be active from before a restart of the plugin
         if self.cfg.get("perfBaseline"):
             await self._performance(None)
+        if self.split():
+            await self._push(self.merged(self.running_app))
+        if self.ctx and self.ctx.uevent:
+            self.ctx.uevent.subscribe("power_supply", self._on_power_event)
+
+    async def stop(self) -> None:
+        if self.ctx and self.ctx.uevent:
+            self.ctx.uevent.unsubscribe("power_supply", self._on_power_event)
+
+    async def on_resume(self, slept_s: float) -> None:
+        await self._on_power_event({})  # plugged in or out while asleep
+
+    async def _on_power_event(self, _event: Dict[str, Any]) -> None:
+        source = "ac" if await asyncio.to_thread(on_charger) else "battery"
+        if source == self.source:
+            return
+        self.source = source
+        logger.info("[profiles] power source %s", source)
+        if self.split():
+            await self._push(self.merged(self.running_app))
+            await self._emit_display()
+        await self.notify()
+
+    async def _emit_display(self) -> None:
+        if self.ctx:
+            await self.ctx.emit("power_display", {"source": self.source, "display": self.display()})
 
     async def on_app_changed(self, app_id: Optional[str]) -> None:
         self.running_app = app_id
-        await self._push(self.apps().get(app_id) if app_id else None)
+        await self._push(self.merged(app_id))
 
     async def _push(self, entry: Optional[Dict[str, Any]]) -> None:
         mods = self.ctx.modules if self.ctx else {}
@@ -189,7 +293,35 @@ class Profiles(Module):
             apps.pop(app_id, None)
         self.update_cfg({"apps": apps})
         if app_id == self.running_app:
-            await self._push(apps.get(app_id))
+            await self._push(self.merged(app_id))
+
+    async def set_power(self, source: str, part: str, values: Optional[Dict[str, Any]] = None) -> None:
+        """Set (values) or clear (None) one part of a power source's settings."""
+        if source not in SOURCES:
+            raise ValueError(f"unknown power source {source!r}")
+        if part not in POWER_PARTS:
+            raise ValueError(f"unknown part {part!r}")
+        power = self.power()
+        if values:
+            clean = clean_part(part, values)
+            if clean is None:
+                raise ValueError(f"invalid {part} settings")
+            power[source][part] = clean
+        else:
+            power[source].pop(part, None)
+        self.update_cfg({"power": power})
+        # a display value is Steam's: the frontend that changed it applies it itself
+        if source == self.source and self.split() and part != "display":
+            await self._push(self.merged(self.running_app))
+
+    async def set_power_split(self, on: bool) -> None:
+        """Separate settings for battery and charger. Turning it on starts both from nothing set."""
+        if bool(on) == self.split():
+            return
+        self.update_cfg({"powerSplit": bool(on)})
+        await self._push(self.merged(self.running_app))
+        if on:
+            await self._emit_display()
 
     async def battery_saver(self, appId: str, name: str = "") -> Dict[str, Any]:  # noqa: N803
         """Fill the game's profile with the battery saving values; returns what was set."""
@@ -230,7 +362,7 @@ class Profiles(Module):
         self.update_cfg({"apps": apps})
         logger.info("[profiles] battery saver for %s: %s", app_id, ", ".join(parts))
         if app_id == self.running_app:
-            await self._push(entry)
+            await self._push(self.merged(app_id))
         return {"parts": list(parts)}
 
     async def remove_app(self, appId: str) -> None:  # noqa: N803
@@ -238,7 +370,7 @@ class Profiles(Module):
         apps.pop(str(appId), None)
         self.update_cfg({"apps": apps})
         if str(appId) == self.running_app:
-            await self._push(None)
+            await self._push(self.merged(None))
 
     async def uninstall(self) -> None:
         if self.cfg.get("perfBaseline"):

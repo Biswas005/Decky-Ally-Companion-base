@@ -167,6 +167,20 @@ def check_ac_keyboard() -> Dict[str, Any]:
                  "Armoury Crate button opens Ally Companion")
 
 
+def check_refresh() -> Dict[str, Any]:
+    from .modules import screen  # late: module imports
+    e = screen.panel()
+    if not e:
+        return _item("refresh", "Panel refresh rates", None, "built-in panel EDID not found", "Refresh rate and frame limits")
+    lo, hi = screen.rate_range(e)
+    name = f"{e['vendor']} {e['product']:04X} {e.get('name') or ''}".strip()
+    known = screen.KNOWN.get((e["vendor"], e["product"]))
+    installed = os.path.exists(screen.profile_path())
+    ok = bool(known) or installed or hi <= lo
+    how = "gamescope knows it" if known else "Ally Companion profile installed" if installed else "unlock it in the panel's Display section"
+    return _item("refresh", "Panel refresh rates", ok, f"{name}, {lo}–{hi} Hz: {how}", "Refresh rate and frame limits")
+
+
 def check_audio() -> Dict[str, Any]:
     from allydsp import hardware  # vendored speaker DSP
     c = hardware.codec_info()
@@ -199,6 +213,7 @@ CHECKS = [
     (check_platform_profile, "profile", "Platform profiles"),
     (check_tdp, "tdp", "Power limit (TDP)"),
     (check_ac_keyboard, "ackeys", "InputPlumber virtual keyboard"),
+    (check_refresh, "refresh", "Panel refresh rates"),
     (check_audio, "audio", "Speaker codec"),
     (check_rnnoise, "rnnoise", "Noise suppression plugin"),
 ]

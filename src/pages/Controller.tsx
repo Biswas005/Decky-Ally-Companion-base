@@ -1,9 +1,11 @@
 import { ButtonItem, DialogBody, DialogControlsSection, DialogControlsSectionHeader, DropdownItem, Field, SliderField, ToggleField } from "@decky/ui";
 import { toaster } from "@decky/api";
-import { useEffect, useState } from "react";
 import { appName } from "../appWatcher";
 import { repairController } from "../backend";
-import { InfoField, isActive, ModuleToggle } from "../components/ModuleRow";
+import { useSliderValue } from "../components/CommandCenter";
+import { isActive, ModuleToggle } from "../components/ModuleRow";
+import { PowerSourceRows } from "../components/PowerSource";
+import { scopeSuffix, useLayer } from "../powerScope";
 import { useDebounced } from "../hooks/useDebounced";
 import { restartSteam, withSteamRestart } from "../steamRestart";
 import { mod, useModule } from "../store";
@@ -17,32 +19,32 @@ const GYRO_MODES = [
 
 function Vibration({ m }: { m: ModuleStatus<VibrationDetails> }) {
   const d = m.details;
-  const game = useModule("profiles")?.details.runningApp ?? null;
-  const [left, setLeft] = useState<number>(d.left ?? 50);
-  const [right, setRight] = useState<number>(d.right ?? 50);
-  useEffect(() => { setLeft(d.left ?? 50); setRight(d.right ?? 50); }, [d.left, d.right]);
+  const layer = useLayer("vibration", { left: d.left ?? 50, right: d.right ?? 50 }, (v) => mod.options("vibration", { ...v }));
+  const v = layer.values;
+  const [left, setLeft] = useSliderValue(v.left ?? 50);
+  const [right, setRight] = useSliderValue(v.right ?? 50);
   // one sender per slider: a shared one would drop the left value when the right one follows quickly
-  const sendLeft = useDebounced((v: number) => void mod.options("vibration", { left: v }));
-  const sendRight = useDebounced((v: number) => void mod.options("vibration", { right: v }));
+  const sendLeft = useDebounced((x: number) => void layer.save(d.linked ? { left: x, right: x } : { left: x }));
+  const sendRight = useDebounced((x: number) => void layer.save({ right: x }));
   const usable = isActive(m);
   return (
     <DialogControlsSection>
-      <DialogControlsSectionHeader>Vibration</DialogControlsSectionHeader>
+      <DialogControlsSectionHeader>{`Vibration${scopeSuffix(layer.scope)}`}</DialogControlsSectionHeader>
       <ModuleToggle m={m} label="Lower grip vibration" description="The factory setting is 100 %, which most games overdo."
         onChange={(on) => void mod.enable("vibration", on)} />
-      {m.enabled && usable && d.override && (
-        <Field focusable label={`${game ? appName(game) : "The running game"} has its own strength (${d.override[0]} %)`}
-          description="Change it under Game profiles. The sliders below set the strength for everything else." />
+      {m.enabled && usable && <PowerSourceRows />}
+      {m.enabled && usable && layer.appId && (
+        <ToggleField label={`Only for ${appName(layer.appId)}`} checked={layer.game} onChange={(on) => void layer.setGame(on)} />
       )}
       {m.enabled && usable && (
         <>
           <ToggleField label="Same strength for both grips" checked={!!d.linked}
             onChange={(on) => void mod.options("vibration", { linked: on })} />
           <SliderField label={d.linked ? "Strength" : "Left grip"} value={left} min={0} max={100} step={5} showValue valueSuffix=" %"
-            onChange={(v) => { setLeft(v); if (d.linked) setRight(v); sendLeft(v); }} />
+            onChange={(x) => { setLeft(x); if (d.linked) setRight(x); sendLeft(x); }} />
           {!d.linked && (
             <SliderField label="Right grip" value={right} min={0} max={100} step={5} showValue valueSuffix=" %"
-              onChange={(v) => { setRight(v); sendRight(v); }} />
+              onChange={(x) => { setRight(x); sendRight(x); }} />
           )}
         </>
       )}
@@ -136,21 +138,16 @@ function BackButtons({ m }: { m: ModuleStatus<BackButtonsDetails> }) {
       {usable && m.enabled && (
         <>
           <DropdownItem label="Armoury Crate button (short press)" rgOptions={acOptions} selectedOption={d.acShort}
-            description={d.acShort === "panel" ? "Opens Ally Companion in Quick Access, like Command Center on Windows." : undefined}
+            description={[d.acShort === "panel" ? "Opens Ally Companion in Quick Access, like Command Center on Windows." : "",
+              d.opensPlugin && !d.keyboardFound ? "Waiting for InputPlumber's virtual keyboard." : ""].filter(Boolean).join(" ") || undefined}
             onChange={(o) => void mod.options("back_buttons", { acShort: o.data })} />
           <DropdownItem label="Armoury Crate button (long press)" rgOptions={acOptions} selectedOption={d.acLong}
             description={d.acLong === "page" ? "Opens Ally Companion's settings page, like Armoury Crate SE on Windows." : undefined}
             onChange={(o) => void mod.options("back_buttons", { acLong: o.data })} />
-          {d.opensPlugin && (
-            <InfoField label="Button listener"
-              value={d.keyboardFound ? `ready${d.acPresses ? `, ${d.acPresses} presses so far` : ""}` : "InputPlumber's virtual keyboard not found yet"} />
-          )}
           <DropdownItem label="Left back button" rgOptions={options} selectedOption={d.left}
             onChange={(o) => void mod.options("back_buttons", { left: o.data })} />
           <DropdownItem label="Right back button" rgOptions={options} selectedOption={d.right}
             onChange={(o) => void mod.options("back_buttons", { right: o.data })} />
-          <Field focusable label="How it works"
-            description="InputPlumber, which reads the controller, remaps the buttons before Steam sees them. Nothing is written to disk; with a back button on Back grip, each game can still map it in Steam Input. The Armoury Crate button sends F23 (panel) or F24 (page), which Ally Companion listens for; games ignore those keys." />
         </>
       )}
     </DialogControlsSection>
@@ -188,8 +185,6 @@ function Sticks({ m }: { m: ModuleStatus<SticksDetails> }) {
           )}
         </>
       )}
-      <Field focusable label="Why no calibration here"
-        description="Linux has no calibration interface for this controller, and a wrong calibration would be stored in the controller itself. Armoury Crate on Windows calibrates safely." />
     </DialogControlsSection>
   );
 }
@@ -226,10 +221,6 @@ export function Controller() {
           onClick={() => void repair()}>
           Reconnect the controller
         </ButtonItem>
-      </DialogControlsSection>
-      <DialogControlsSection>
-        <DialogControlsSectionHeader>Sticks and buttons</DialogControlsSectionHeader>
-        <InfoField label="Deadzones, response curves, per-game remapping" value="Steam Input, per game" />
       </DialogControlsSection>
     </DialogBody>
   );

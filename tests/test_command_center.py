@@ -172,7 +172,7 @@ def test_a_game_profile_sets_the_mode_while_the_game_runs(sysroot, no_sm, monkey
     asyncio.run(m.set_override({"mode": "manual", "tdp": 7}))
     assert m.wanted()["mode"] == "manual" and _read(sysroot, f"{HWMON}/power1_cap") == str(7 * MW)
     st = asyncio.run(m.status_async())
-    assert st["message"] == "Manual 7 W (game profile)"
+    assert st["message"] == "Manual 7 W (profile)"
     asyncio.run(m.set_override(None))
     assert _read(sysroot, om.PROFILE_FILE) == "balanced" and _read(sysroot, f"{HWMON}/power1_cap") == str(15 * MW)
     asyncio.run(m.stop())

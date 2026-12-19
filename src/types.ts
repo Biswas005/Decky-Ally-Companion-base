@@ -106,12 +106,14 @@ export interface BatteryDetails {
 }
 export interface SleepDrain { t: string; h: number; wh: number; w: number }
 export interface GameEstimate { watts: number; hours: number; leftH?: number }
-export interface LightingValues { mode: string; color: string; color2: string; brightness: number; speed: string }
+export interface LightingValues { mode: string; color: string; color2: string; brightness: number; speed: string; idleOff?: number }
 export interface LightingDetails extends LightingValues {
   enabled: boolean; chargeOverlay: boolean; shown: string; override: boolean; suppressed?: boolean; brightnessRaw: number | null; intensity: string | null;
+  idleOff: number; idle: boolean; idleChoices: number[]; global: LightingValues;
 }
 export type OperatingModeId = "auto" | "silent" | "performance" | "turbo" | "manual";
-export interface OperatingModeValues { mode: OperatingModeId; tdp?: number; boost?: number; gpuClock?: number }
+export type EppValue = "default" | "performance" | "balance_performance" | "balance_power" | "power";
+export interface OperatingModeValues { mode: OperatingModeId; tdp?: number; boost?: number; gpuClock?: number; smt?: boolean; epp?: EppValue }
 export interface TdpInfo {
   backend: "" | "armoury" | "hwmon" | "steamos-manager"; min: number; max: number; boostMax: number;
   now: number | null; boostNow: number | null; sm: boolean;
@@ -122,14 +124,25 @@ export interface OperatingModeDetails {
   mode: OperatingModeId; tdp: number; boost: number; gpuClock: number; effective: OperatingModeValues; override: boolean;
   modes: { id: OperatingModeId; label: string; available: boolean }[]; profile: string | null; profiles: string[];
   profileVia: string; tdpInfo: TdpInfo; gpu: GpuClockInfo; vram: VramInfo | null; how: string; rewrites: number;
+  smt: boolean | null; epp: EppValue | null; smtState: string | null; eppNow: string | null; eppOptions: EppValue[];
 }
 export interface QuickDetails { airplane: boolean; wifi: boolean | null; bluetooth: boolean | null; hardBlocked: boolean; micMuted: boolean | null }
 export interface GameProfile {
   name?: string; mode?: OperatingModeValues; lighting?: Partial<LightingValues>; vibration?: { left: number; right: number };
   cpuBoost?: { boost: boolean }; fan?: { curve: FanCurve }; performance?: { profile: string };
 }
+export type PowerSource = "ac" | "battery";
+export interface DisplayValues { brightness?: number; refresh?: number; fps?: number; vrr?: boolean }
+export interface PowerProfile extends Omit<GameProfile, "name"> { display?: DisplayValues }
+export type ProfilePart = keyof PowerProfile;
 export interface ProfilesDetails {
   apps: Record<string, GameProfile>; runningApp: string | null; performanceProfiles: string[]; performanceProfile: string | null;
+  power: Record<PowerSource, PowerProfile>; powerSplit: boolean; powerSource: PowerSource;
+}
+export interface ScreenDetails {
+  panel: { vendor: string; product: number; name: string; text: string; native: number | null; connector: string } | null;
+  range: [number, number] | null; knownToGamescope: string | null; profileInstalled: boolean; profileCurrent: boolean;
+  restartNeeded: boolean; needsProfile: boolean; overdrive: boolean | null; profilePath: string;
 }
 export interface GraphicsTools {
   lsfg?: { installed: boolean; version: string | null; lossless: { installed: boolean; branch: string | null; branchOk: boolean; dll: string | null } };
@@ -167,7 +180,7 @@ export interface ModuleDetails {
   audio: AudioDetails; mic: MicDetails; headphones: HeadphonesDetails; vibration: VibrationDetails; gyro: GyroDetails;
   gamepad_layout: GamepadLayoutDetails; back_buttons: BackButtonsDetails; sticks: SticksDetails;
   operating_mode: OperatingModeDetails; cpu_boost: CpuBoostDetails; fan: FanDetails; battery: BatteryDetails; travel: TravelDetails;
-  quick: QuickDetails;
+  quick: QuickDetails; screen: ScreenDetails;
   lighting: LightingDetails; profiles: ProfilesDetails; graphics: GraphicsDetails; news: NewsDetails;
 }
 export type ModuleId = keyof ModuleDetails;

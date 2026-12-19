@@ -14,14 +14,17 @@ import {
   canSetBrightness, FILTER_LABELS, onBrightness, OVERLAY_LEVELS, perfSet, perfStore, type PerfView, readPerf, SCALER_LABELS,
   setBrightness,
 } from "../steamPerf";
+import { confirm } from "../steamRestart";
 import { mod, usePluginState } from "../store";
-import type { LiveValues, OperatingModeId, OperatingModeValues } from "../types";
+import type { DisplayValues, EppValue, LiveValues, OperatingModeDetails, OperatingModeId, OperatingModeValues, ScreenDetails } from "../types";
+import { applyDisplay, type Layer, saveDisplay, scopeSuffix, useEditSource, useLayer } from "../powerScope";
 import { isActive } from "./ModuleRow";
+import { PowerSourceRows } from "./PowerSource";
 
 const row = (node: ReactElement | null | false) => (node ? <PanelSectionRow>{node}</PanelSectionRow> : null);
 
 /** Local slider value that follows the stored one unless the user moved it in the last second. */
-function useSliderValue(stored: number): [number, (v: number) => void] {
+export function useSliderValue(stored: number): [number, (v: number) => void] {
   const [v, setV] = useState(stored);
   const touched = useRef(0);
   useEffect(() => {
@@ -39,44 +42,73 @@ const MODE_HELP: Record<OperatingModeId, string> = {
   manual: "Your own power limit (TDP), boost and GPU clock, kept applied. Overrides Steam's TDP slider.",
 };
 
+export const EPP_LABELS: Record<EppValue, string> = {
+  default: "Firmware default", performance: "Performance", balance_performance: "Balanced, faster",
+  balance_power: "Balanced, longer battery", power: "Power saving",
+};
+
+/** CPU threads (SMT) and the energy preference, edited in the same layer as the mode. */
+export function CpuRows({ layer, d, wrap }: { layer: Layer<OperatingModeValues>; d: Partial<OperatingModeDetails>;
+  wrap: (n: ReactElement) => ReactElement | null }) {
+  const v = layer.values;
+  const smtCtl = d.smtState === "on" || d.smtState === "off";
+  const smtOn = v.smt ?? d.smtState === "on";
+  const epps = d.eppOptions ?? [];
+  return (
+    <>
+      {smtCtl && wrap(
+        <ToggleField label="All CPU threads (SMT)" checked={smtOn}
+          description={smtOn ? "8 cores, 16 threads." : "Off: 8 threads. Cooler, longer battery; some games lose a little."}
+          onChange={(on) => void layer.save({ smt: on })} />,
+      )}
+      {epps.length > 0 && wrap(
+        <DropdownItem label="CPU energy preference"
+          rgOptions={[{ data: "", label: "Automatic" }, ...epps.map((e) => ({ data: e, label: EPP_LABELS[e] }))]}
+          selectedOption={v.epp ?? ""}
+          description={v.epp ? undefined : `Now: ${EPP_LABELS[d.eppNow as EppValue] ?? d.eppNow ?? "–"}.`}
+          onChange={(o) => void layer.save({ epp: (o.data || null) as EppValue | undefined })} />,
+      )}
+    </>
+  );
+}
+
 export function OperatingModeSection() {
   const s = usePluginState().state;
   const m = s?.modules.operating_mode;
-  const prof = s?.modules.profiles;
   const cpu = s?.modules.cpu_boost;
-  const appId: string | null = prof?.details.runningApp ?? null;
-  const own: OperatingModeValues | undefined = appId ? prof?.details.apps?.[appId]?.mode : undefined;
   const d = m?.details;
-  const cur: OperatingModeValues = own ?? { mode: d?.mode ?? "auto", tdp: d?.tdp, boost: d?.boost, gpuClock: d?.gpuClock };
+  const layer = useLayer("mode", { mode: d?.mode ?? "auto", tdp: d?.tdp, boost: d?.boost, gpuClock: d?.gpuClock,
+    smt: d?.smt ?? undefined, epp: d?.epp ?? undefined }, (v) => mod.options("operating_mode", { ...v }));
+  const boostLayer = useLayer("cpuBoost", { boost: !cpu?.enabled }, (v) => mod.enable("cpu_boost", !v.boost));
+  const cur = layer.values;
   const ti = d?.tdpInfo;
   const gpuInfo = d?.gpu;
   const tdpStored = Math.max(ti?.min || 1, Math.min(ti?.max || 60, cur.tdp ?? 15));
   const [tdp, setTdp] = useSliderValue(tdpStored);
   const [boost, setBoost] = useSliderValue(Math.max(cur.boost || 0, tdpStored));
   const [gpu, setGpu] = useSliderValue(cur.gpuClock || 0);
-  const save = (v: Partial<OperatingModeValues>) => {
-    const next = { ...cur, ...v };
-    if (own && appId) return void mod.action("profiles", "set_app", { appId, part: "mode", values: next, name: appName(appId) });
-    return void mod.options("operating_mode", next);
-  };
+  const save = (v: Partial<OperatingModeValues>) => void layer.save(v);
   const sendTdp = useDebounced((v: number) => save({ tdp: v, boost: (cur.boost ?? 0) > v ? cur.boost : 0 }));
   const sendBoost = useDebounced((v: number) => save({ boost: v <= (cur.tdp ?? 0) ? 0 : v }));
   const sendGpu = useDebounced((v: number) => save({ gpuClock: v }));
   if (!m || !d || !isActive(m)) return null;
   const modes = (d.modes ?? []).filter((x) => x.available);
-  const boostOn = cpu?.details.boost !== "0";
-  const now = [d.profile ? `profile ${d.profile}` : null, ti?.now != null ? `${ti.now} W limit` : null,
+  const appId = layer.appId;
+  const now = layer.later ? "" : [d.profile ? `Profile ${d.profile}` : null, ti?.now != null ? `${ti.now} W limit` : null,
     ti?.boostNow != null && ti.boostNow !== ti.now ? `${ti.boostNow} W boost` : null].filter(Boolean).join(" · ");
+  const err = m.message && m.state === "error" ? m.message : "";
   return (
-    <PanelSection title="Operating mode">
+    <PanelSection title={`Operating mode${scopeSuffix(layer.scope)}`}>
+      <PowerSourceRows panel />
       {row(
-        <DropdownItem label={own ? `Mode: ${appName(appId)}` : "Mode"} rgOptions={modes.map((x) => ({ data: x.id, label: x.label }))}
-          selectedOption={cur.mode} description={MODE_HELP[cur.mode]} onChange={(o) => save({ mode: o.data })} />,
+        <DropdownItem label="Mode" rgOptions={modes.map((x) => ({ data: x.id, label: x.label }))}
+          selectedOption={cur.mode} description={[MODE_HELP[cur.mode], now, err].filter(Boolean).join(" ")}
+          onChange={(o) => save({ mode: o.data })} />,
       )}
       {appId && row(
-        <ToggleField label="Only for this game" checked={!!own}
-          description={own ? `Switches back when ${appName(appId)} ends.` : `Save this mode for ${appName(appId)}.`}
-          onChange={(on) => void mod.action("profiles", "set_app", { appId, part: "mode", values: on ? cur : null, name: appName(appId) })} />,
+        <ToggleField label="Only for this game" checked={layer.game}
+          description={layer.game ? `Switches back when ${appName(appId)} ends.` : `Save this mode for ${appName(appId)}.`}
+          onChange={(on) => void layer.setGame(on)} />,
       )}
       {cur.mode === "manual" && ti?.backend && (
         <>
@@ -101,12 +133,12 @@ export function OperatingModeSection() {
         </>
       )}
       {cpu && isActive(cpu) && row(
-        <ToggleField label="CPU boost" checked={boostOn}
-          description={(boostOn ? "Faster in CPU-heavy games, warmer." : "Off: cooler, quieter, longer battery.")
-            + (cpu.details.override != null ? " A game profile decides while the game runs." : "")}
-          onChange={(on) => void mod.enable("cpu_boost", !on)} />,
+        <ToggleField label="CPU boost" checked={boostLayer.values.boost}
+          description={(boostLayer.values.boost ? "Faster in CPU-heavy games, warmer." : "Off: cooler, quieter, longer battery.")
+            + (boostLayer.game && !layer.game ? ` For ${boostLayer.scope.label}.` : "")}
+          onChange={(on) => void boostLayer.save({ boost: on })} />,
       )}
-      {now && row(<Field label="Now" focusable description={now + (m.message && m.state === "error" ? ` · ${m.message}` : "")} />)}
+      <CpuRows layer={layer} d={d} wrap={row} />
     </PanelSection>
   );
 }
@@ -131,15 +163,51 @@ function usePerf(external: boolean): [PerfView | null, () => void] {
   return [v, () => window.setTimeout(() => setV(readPerf(perfStore(), external)), 300)];
 }
 
-function Brightness({ fallback }: { fallback: number | null | undefined }) {
+function Brightness({ fallback, shown, onSet }: { fallback: number | null | undefined; shown?: number; onSet: (v: number) => void }) {
   const [steam, setSteam] = useState<number | null>(null);
   useEffect(() => onBrightness(setSteam), []);
-  const [v, setV] = useSliderValue(steam ?? fallback ?? 50);
-  const send = useDebounced((x: number) => setBrightness(x), 80);
+  const [v, setV] = useSliderValue(shown ?? steam ?? fallback ?? 50);
+  const send = useDebounced((x: number) => onSet(x), 80);
   if (!canSetBrightness()) return null;
   return row(
     <SliderField label="Brightness" value={v} min={0} max={100} step={1} showValue valueSuffix=" %"
       onChange={(x) => { setV(x); send(x); }} />,
+  );
+}
+
+/** Refresh rate for a panel gamescope does not know, and the panel's firmware switch. */
+function ScreenRows({ d }: { d: Partial<ScreenDetails> | undefined }) {
+  const [busy, setBusy] = useState(false);
+  if (!d) return null;
+  const range = d.range ? `${d.range[0]}–${d.range[1]} Hz` : "";
+  const install = async () => {
+    setBusy(true);
+    try { await mod.action("screen", "install_refresh_profile"); } finally { setBusy(false); }
+  };
+  const restart = async () => {
+    if (await confirm("Restart", "Restart the handheld now so that gamescope picks up the panel's refresh rates?", "Restart")) {
+      (globalThis as any).SteamClient?.System?.RestartPC?.();
+    }
+  };
+  return (
+    <>
+      {d.needsProfile && !d.profileCurrent && row(
+        <ButtonItem layout="below" disabled={busy} onClick={() => void install()}
+          description={`This panel runs at ${range}, but gamescope has no profile for it, so Steam shows no refresh rate. Adds one in your home folder.`}>
+          Unlock the refresh rate
+        </ButtonItem>,
+      )}
+      {d.restartNeeded && row(
+        <ButtonItem layout="below" onClick={() => void restart()}
+          description={d.profileInstalled ? `Then refresh rate and frame limits (${range}) show here and in Steam.` : "gamescope goes back to a fixed rate."}>
+          Restart to apply
+        </ButtonItem>,
+      )}
+      {d.overdrive != null && row(
+        <ToggleField label="Panel overdrive" checked={d.overdrive} description="Faster pixel response, less blur in motion."
+          onChange={(on) => void mod.action("screen", "set_overdrive", { on })} />,
+      )}
+    </>
   );
 }
 
@@ -160,54 +228,67 @@ function Resolution({ appId }: { appId: string }) {
 
 export function DisplaySection({ live }: { live: LiveValues | null }) {
   const s = usePluginState().state;
-  const appId: string | null = s?.modules.profiles?.details.runningApp ?? null;
+  const prof = s?.modules.profiles?.details;
+  const appId: string | null = prof?.runningApp ?? null;
   const external = !!live?.externalDisplay;
   const [p, reread] = usePerf(external);
-  const [hz, setHz] = useSliderValue(p?.refresh?.value ?? 60);
+  const { source, current, split } = useEditSource();
+  const stored: DisplayValues | undefined = split ? prof?.power?.[source]?.display : undefined;
+  const later = split && source !== current; // editing the other source: show and keep its values, apply nothing
+  const shown = {
+    refresh: (later ? stored?.refresh : undefined) ?? p?.refresh?.value,
+    fps: (later ? stored?.fps : undefined) ?? p?.fps?.value,
+    vrr: (later ? stored?.vrr : undefined) ?? p?.vrr,
+  };
+  const set = (v: DisplayValues) => {
+    if (split) saveDisplay(source, stored, v, !later, external);
+    else applyDisplay(v, external);
+    reread();
+  };
+  const [hz, setHz] = useSliderValue(shown.refresh ?? 60);
   const [sharp, setSharp] = useSliderValue(p?.sharpness?.value ?? 0);
-  const sendHz = useDebounced((v: number) => { perfSet.refresh(v, external); reread(); });
+  const sendHz = useDebounced((v: number) => set({ refresh: v }));
   const sendSharp = useDebounced((v: number) => { if (p?.sharpness) perfSet.sharpness(p.sharpness.kind, v); reread(); });
   const fpsOptions = p?.fps ? [{ data: 0, label: "Off" }, ...p.fps.options.map((v) => ({ data: v, label: `${v} fps` }))] : [];
+  const title = split ? `Display · ${source === "ac" ? "on charger" : "on battery"}` : "Display";
   return (
-    <PanelSection title="Display">
-      <Brightness fallback={live?.backlightPct} />
-      {appId && <Resolution appId={appId} />}
+    <PanelSection title={title}>
+      <Brightness fallback={live?.backlightPct} shown={later ? stored?.brightness : undefined}
+        onSet={(v) => (split ? saveDisplay(source, stored, { brightness: v }, !later) : setBrightness(v))} />
+      {appId && !later && <Resolution appId={appId} />}
       {p?.refresh && row(
         <SliderField label="Refresh rate" value={hz} min={p.refresh.min} max={p.refresh.max} step={1} showValue valueSuffix=" Hz"
           onChange={(v) => { setHz(v); sendHz(v); }} />,
       )}
       {p?.fps && row(
         <DropdownItem label="Frame limit" rgOptions={fpsOptions}
-          selectedOption={fpsOptions.some((o) => o.data === p.fps!.value) ? p.fps.value : 0}
+          selectedOption={fpsOptions.some((o) => o.data === shown.fps) ? shown.fps : 0}
           description={p.fps.modern ? "Gamescope picks the refresh rate to match." : undefined}
-          onChange={(o) => { perfSet.fps(o.data, external); reread(); }} />,
+          onChange={(o) => set({ fps: o.data })} />,
       )}
-      {p?.vrr != null && row(
-        <ToggleField label="Variable refresh rate (FreeSync)" checked={p.vrr} onChange={(on) => { perfSet.vrr(on); reread(); }} />,
+      {shown.vrr != null && row(
+        <ToggleField label="Variable refresh rate (FreeSync)" checked={shown.vrr} onChange={(on) => set({ vrr: on })} />,
       )}
-      {p?.lowLatency != null && row(
+      {!later && <ScreenRows d={s?.modules.screen?.details} />}
+      {!later && p?.lowLatency != null && row(
         <ToggleField label="Low latency mode" checked={p.lowLatency} onChange={(on) => { perfSet.lowLatency(on); reread(); }} />,
       )}
-      {p?.scaler && row(
+      {!later && p?.scaler && row(
         <DropdownItem label="Scaling mode" rgOptions={p.scaler.options.map((v) => ({ data: v, label: SCALER_LABELS[v] }))}
           selectedOption={p.scaler.value} onChange={(o) => { perfSet.scaler(o.data); reread(); }} />,
       )}
-      {p?.filter && row(
+      {!later && p?.filter && row(
         <DropdownItem label="Scaling filter" rgOptions={p.filter.options.map((v) => ({ data: v, label: FILTER_LABELS[v] }))}
           selectedOption={p.filter.value} onChange={(o) => { perfSet.filter(o.data); reread(); }} />,
       )}
-      {p?.sharpness && row(
+      {!later && p?.sharpness && row(
         <SliderField label={`${p.sharpness.kind.toUpperCase()} sharpness`} value={sharp} min={p.sharpness.min} max={p.sharpness.max} step={1}
           showValue onChange={(v) => { setSharp(v); sendSharp(v); }} />,
       )}
-      {p?.overlay != null && row(
+      {!later && p?.overlay != null && row(
         <DropdownItem label="Performance overlay" rgOptions={OVERLAY_LEVELS.map((o) => ({ data: o.value, label: o.label }))}
           selectedOption={OVERLAY_LEVELS.some((o) => o.value === p.overlay) ? p.overlay : 0}
           onChange={(o) => { perfSet.overlay(o.data); reread(); }} />,
-      )}
-      {!p && row(
-        <Field focusable label="Steam's display settings not found"
-          description="This Steam version does not expose them here; use Quick Access → Performance." />,
       )}
     </PanelSection>
   );
@@ -286,7 +367,6 @@ export function QuickSection() {
   const travel = s?.modules.travel;
   const bat = s?.modules.battery;
   const bb = s?.modules.back_buttons;
-  const light = s?.modules.lighting;
   const qd = q?.details;
   const limitOn = bat?.details.chargeLimit != null && bat.details.chargeLimit < 100;
   return (
@@ -302,14 +382,6 @@ export function QuickSection() {
       )}
       {q && qd?.micMuted != null && row(
         <ToggleField label="Microphone muted" checked={qd.micMuted} onChange={(on) => void mod.action("quick", "mic_mute", { muted: on })} />,
-      )}
-      {light && isActive(light) && row(
-        <ToggleField label="Lighting" checked={light.enabled && light.details.mode !== "off"}
-          onChange={(on) => void (async () => {
-            if (!on) return void mod.options("lighting", { mode: "off" });
-            if (!light.enabled) await mod.enable("lighting", true);
-            if (light.details.mode === "off") await mod.options("lighting", { mode: "static" });
-          })()} />,
       )}
       {travel && isActive(travel) && row(
         <ToggleField label="Travel mode" checked={travel.enabled} description={travel.enabled ? "Buttons don't wake it, lights off." : undefined}

@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.0.0 (2026-12-20, fork)
+
+Separate settings for battery and charger, lights that go off when the handheld sits idle, the
+refresh rate on the base Xbox Ally, more of Armoury Crate's options, and no more info-only rows.
+
+- Battery and charger: one switch ("Separate settings for battery and charger", in the panel and on
+  the Power, Lighting, Controller and Game profiles pages) gives each power source its own operating
+  mode, TDP, boost and GPU clock, CPU boost, CPU threads and energy preference, lighting (mode,
+  colours, brightness, idle timeout), vibration strength and display values (brightness, refresh
+  rate, frame limit, VRR). They switch the moment the charger goes in or out (and after sleep).
+  "Edit settings for" picks which source the controls change; the other one applies when you plug
+  in or unplug. A running game's own profile is laid over the source's values. Brightness set with
+  Steam's slider or the keys is kept for the current source.
+- Lights off when idle: "Turn off when idle" (never, 15 s up to 30 min) turns the stick rings off
+  after no button, stick or trigger input for that long; the next input lights them again. Per power
+  source and per game like the rest of the lighting.
+- Refresh rate on the base ROG Xbox Ally: gamescope only changes the refresh rate of panels it has a
+  profile for, and Steam only shows a refresh rate and the matching frame limits for those. "Unlock
+  the refresh rate" (panel → Display) writes a profile for the built-in panel, made from its EDID
+  (vendor and product to match, its 48–120 Hz range, modes with the same pixel clock and a longer
+  front porch like gamescope's ROG Ally profile), to `~/.config/gamescope/`. After a restart the
+  refresh rate and frame limits show in the panel and in Steam. A profile gamescope ships later for
+  the same panel wins; removing it is one button and also happens on uninstall. The hardware check
+  reports the panel.
+- New controls: CPU threads (SMT on/off) and CPU energy preference (EPP), per mode, power source and
+  game, with the earlier values put back when set to Automatic; panel overdrive where the firmware
+  offers it (asus-armoury).
+- The panel's lighting row is now a switch, brightness and the idle timeout; lighting, vibration
+  and the operating mode on the pages edit the running game's profile directly when it has one,
+  instead of a row that said to go elsewhere.
+- Removed info-only rows: the "where is what" lists on the Graphics page, the driver section, "How
+  it works", "Why no calibration here", "No game is running", "None yet", "Steam's display settings
+  not found" and similar. Values that are not known yet are left out instead of showing a dash; hints
+  moved into the descriptions of the controls they belong to.
+
 ## 0.10.0 (2026-12-19, fork)
 
 The Quick Access panel is now a Command Center like Armoury Crate's, and the Armoury Crate button

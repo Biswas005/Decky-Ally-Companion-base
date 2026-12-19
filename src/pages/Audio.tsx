@@ -87,9 +87,7 @@ function Presets({ m }: { m: ModuleStatus<AudioDetails> }) {
               </>
             )}
           </>
-        ) : (
-          <Field focusable label="No game is running" description="Per-game presets are set here or in the Quick Access panel while a game runs." />
-        )}
+        ) : null}
         {Object.entries(d.perApp ?? {}).filter(([id]) => id !== appId).map(([id, e]: [string, PerAppPreset]) => (
           <ButtonItem key={id} layout="inline" label={`${e.name || id}: ${presetLabel(d, e)}`}
             onClick={() => void (async () => {
@@ -194,7 +192,7 @@ function Headphones() {
         onChange={(on) => void mod.enable("headphones", on)} />
       {m.enabled && isActive(m) && (
         <>
-          <Field focusable label="Profile" description={d.eq ? `${d.eq.name} · measured by ${d.eq.source} · ${d.filters} filters, preamp ${d.eq.preamp} dB` : "None yet"} />
+          {d.eq && <Field focusable label="Profile" description={`${d.eq.name} · measured by ${d.eq.source} · ${d.filters} filters, preamp ${d.eq.preamp} dB`} />}
           <DropdownItem label="Headphones on" rgOptions={outputOptions} selectedOption={d.output ?? "wired"}
             onChange={(o) => void mod.action("headphones", "set_output", { output: o.data })} />
           <TextField label="Search your headphones" value={query} onChange={(e) => setQuery(e.target.value)} />

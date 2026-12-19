@@ -69,7 +69,6 @@ export function News() {
       )}
       <DialogControlsSection>
         <DialogControlsSectionHeader>{`SteamOS · ${(d.channel && CHANNEL[d.channel]) ?? d.channel ?? "?"} channel · installed ${d.installed?.steamos ?? "?"}`}</DialogControlsSectionHeader>
-        {steamos.length === 0 && <Field focusable label="No release notes loaded" />}
         {steamos.map((i) => (
           <div key={i.id}>
             <Field focusable label={`${i.title}${i.newer ? " · new" : ""}`} description={date(i.date)} />

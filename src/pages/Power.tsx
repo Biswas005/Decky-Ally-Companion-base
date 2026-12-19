@@ -1,11 +1,14 @@
 import { ButtonItem, DialogBody, DialogControlsSection, DialogControlsSectionHeader, DropdownItem, Field, SliderField, ToggleField } from "@decky/ui";
 import { appName } from "../appWatcher";
-import { useEffect, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 import { type Curve, CurveEditor } from "../components/CurveEditor";
 import { FocusStop } from "../components/FocusStop";
 import { InfoField, isActive, ModuleToggle } from "../components/ModuleRow";
 import { useDebounced } from "../hooks/useDebounced";
 import { batteryPower, useLive } from "../hooks/useLive";
+import { CpuRows, useSliderValue } from "../components/CommandCenter";
+import { PowerSourceRows } from "../components/PowerSource";
+import { scopeSuffix, useLayer } from "../powerScope";
 import { mod, useModule } from "../store";
 import { confirm } from "../steamRestart";
 import type { BatteryDetails, CapTest, CpuBoostDetails, FanDetails, GameEstimate, HealthSample, ModuleStatus, OperatingModeDetails, SleepDrain,
@@ -48,41 +51,43 @@ const BACKEND_TEXT: Record<string, string> = {
   "steamos-manager": "steamos-manager (Steam's TDP limit)",
 };
 
-/** Armoury Crate's operating modes, with the manual limits and the VRAM size. */
+/** Armoury Crate's operating modes, with the manual limits, CPU threads, energy preference and the VRAM size. */
 function OperatingMode({ m }: { m: ModuleStatus<OperatingModeDetails> }) {
   const d = m.details;
   const ti = d.tdpInfo;
-  const [tdp, setTdp] = useState<number>(d.tdp ?? 15);
-  const [boost, setBoost] = useState<number>(Math.max(d.boost ?? 0, d.tdp ?? 15));
-  const [gpu, setGpu] = useState<number>(d.gpuClock ?? 0);
-  useEffect(() => setTdp(d.tdp ?? 15), [d.tdp]);
-  useEffect(() => setBoost(Math.max(d.boost ?? 0, d.tdp ?? 15)), [d.boost, d.tdp]);
-  useEffect(() => setGpu(d.gpuClock ?? 0), [d.gpuClock]);
-  const sendTdp = useDebounced((v: number) => void mod.options("operating_mode", { tdp: v }));
-  const sendBoost = useDebounced((v: number) => void mod.options("operating_mode", { boost: v <= (d.tdp ?? 0) ? 0 : v }));
-  const sendGpu = useDebounced((v: number) => void mod.options("operating_mode", { gpuClock: v }));
+  const layer = useLayer("mode", { mode: d.mode ?? "auto", tdp: d.tdp, boost: d.boost, gpuClock: d.gpuClock,
+    smt: d.smt ?? undefined, epp: d.epp ?? undefined }, (v) => mod.options("operating_mode", { ...v }));
+  const cur = layer.values;
+  const [tdp, setTdp] = useSliderValue(cur.tdp ?? 15);
+  const [boost, setBoost] = useSliderValue(Math.max(cur.boost ?? 0, cur.tdp ?? 15));
+  const [gpu, setGpu] = useSliderValue(cur.gpuClock ?? 0);
+  const sendTdp = useDebounced((v: number) => void layer.save({ tdp: v, boost: (cur.boost ?? 0) > v ? cur.boost : 0 }));
+  const sendBoost = useDebounced((v: number) => void layer.save({ boost: v <= (cur.tdp ?? 0) ? 0 : v }));
+  const sendGpu = useDebounced((v: number) => void layer.save({ gpuClock: v }));
   const modes = (d.modes ?? []).filter((x) => x.available);
   const vram = d.vram;
   const setVram = async (value: number, label: string) => {
     if (!(await confirm("VRAM size", `Set the graphics memory to ${label}? It takes effect after a restart of the handheld.`, "Set"))) return;
     void mod.action("operating_mode", "set_vram", { value });
   };
-  if (!isActive(m)) {
-    return (
-      <DialogControlsSection>
-        <DialogControlsSectionHeader>Operating mode</DialogControlsSectionHeader>
-        <Field focusable label="Not available" description={m.message} />
-      </DialogControlsSection>
-    );
-  }
+  if (!isActive(m)) return null;
+  const now = layer.later ? "" : [d.profile ? `Now: profile ${d.profile}` : null,
+    ti?.now != null ? `${ti.now} W${ti.boostNow != null && ti.boostNow !== ti.now ? `, boost ${ti.boostNow} W` : ""}` : null,
+    d.rewrites ? `limit written again ${d.rewrites}×` : null].filter(Boolean).join(", ");
+  const wrap = (n: ReactElement) => n;
   return (
     <DialogControlsSection>
-      <DialogControlsSectionHeader>Operating mode</DialogControlsSectionHeader>
-      <DropdownItem label="Mode" rgOptions={modes.map((x) => ({ data: x.id, label: x.label }))} selectedOption={d.mode}
-        description={d.override ? `A game profile runs now: ${m.message}. This is the setting outside it.`
-          : "Like Armoury Crate: Silent, Performance and Turbo use the firmware's own profiles; Manual sets the power limits. Also in the Quick Access panel."}
-        onChange={(o) => void mod.options("operating_mode", { mode: o.data })} />
-      {d.mode === "manual" && ti?.backend && (
+      <DialogControlsSectionHeader>{`Operating mode${scopeSuffix(layer.scope)}`}</DialogControlsSectionHeader>
+      <PowerSourceRows />
+      <DropdownItem label="Mode" rgOptions={modes.map((x) => ({ data: x.id, label: x.label }))} selectedOption={cur.mode}
+        description={["Silent, Performance and Turbo use the firmware's own profiles; Manual sets the power limits.", now ? `${now}.` : ""]
+          .filter(Boolean).join(" ")}
+        onChange={(o) => void layer.save({ mode: o.data })} />
+      {layer.appId && (
+        <ToggleField label={`Only for ${appName(layer.appId)}`} checked={layer.game}
+          description={layer.game ? "Switches back when the game ends." : undefined} onChange={(on) => void layer.setGame(on)} />
+      )}
+      {cur.mode === "manual" && ti?.backend && (
         <>
           <SliderField label="TDP (sustained power)" value={tdp} min={ti.min || 1} max={ti.max || 30} step={1} showValue valueSuffix=" W"
             description={`Range ${ti.min}–${ti.max} W on this handheld, written to ${BACKEND_TEXT[ti.backend] ?? ti.backend}.`}
@@ -100,9 +105,7 @@ function OperatingMode({ m }: { m: ModuleStatus<OperatingModeDetails> }) {
           )}
         </>
       )}
-      <InfoField label="Platform profile" value={[d.profile, d.profileVia ? `via ${d.profileVia}` : null].filter(Boolean).join(" ")} />
-      <InfoField label="Power limit now" value={ti?.now != null ? `${ti.now} W${ti.boostNow != null && ti.boostNow !== ti.now ? `, boost ${ti.boostNow} W` : ""}` : null} />
-      {!!d.rewrites && <InfoField label="Limit written again" value={`${d.rewrites} times (something else changed it)`} />}
+      <CpuRows layer={layer} d={d} wrap={wrap} />
       {vram && (
         <DropdownItem label="VRAM (graphics memory)" rgOptions={vram.options.map((o) => ({ data: o.value, label: o.label }))}
           selectedOption={vram.current}
@@ -115,15 +118,21 @@ function OperatingMode({ m }: { m: ModuleStatus<OperatingModeDetails> }) {
 
 function CpuBoost({ m }: { m: ModuleStatus<CpuBoostDetails> }) {
   const d = m.details;
+  const layer = useLayer("cpuBoost", { boost: !m.enabled }, (v) => mod.enable("cpu_boost", !v.boost));
   const slips = d.capSlips !== false; // false: the cap survives charger events on this device
   return (
     <DialogControlsSection>
       <DialogControlsSectionHeader>CPU</DialogControlsSectionHeader>
-      <ModuleToggle m={m} label="Keep CPU boost off"
-        description={slips
-          ? "Cooler and quieter. The firmware drops the frequency cap on every charger plug; this re-sends it."
-          : "Cooler and quieter: the CPU stays at its base clock."}
-        onChange={(on) => void mod.enable("cpu_boost", on)} />
+      {layer.scope.kind === "global" ? (
+        <ModuleToggle m={m} label="Keep CPU boost off"
+          description={slips
+            ? "Cooler and quieter. The firmware drops the frequency cap on every charger plug; this re-sends it."
+            : "Cooler and quieter: the CPU stays at its base clock."}
+          onChange={(on) => void mod.enable("cpu_boost", on)} />
+      ) : (
+        <ToggleField label={`Keep CPU boost off${scopeSuffix(layer.scope)}`} checked={!layer.values.boost}
+          description="Cooler and quieter: the CPU stays at its base clock." onChange={(on) => void layer.save({ boost: !on })} />
+      )}
       {isActive(m) && m.enabled && (
         <>
           <ToggleField label="Re-send the cap on charger events" checked={slips && !!d.refreshOnCharger} disabled={!slips}
@@ -224,21 +233,12 @@ function Usage({ d }: { d: Partial<BatteryDetails> }) {
         <InfoField label={`Now: ${appName(d.runningApp)}`}
           value={d.runningEstimate ? estimateLine(d.runningEstimate) : "measuring (needs 10 minutes on battery)"} />
       )}
-      {games.length === 0 && !d.runningApp && (
-        <Field focusable label="Per game" description="Play on battery for 10 minutes and the game's battery time shows up here." />
-      )}
       {games.filter((g) => g.appId !== d.runningApp).map((g) => (
         <InfoField key={g.appId} label={appName(g.appId)} value={estimateLine(g)} />
       ))}
-      {sleeps.length > 0 ? (
-        <>
-          {sleeps.slice(-5).reverse().map((s) => (
-            <InfoField key={s.t} label={`Sleep ${s.t}`} value={`${s.wh} Wh in ${hm(s.h)} (${s.w} W)`} />
-          ))}
-        </>
-      ) : (
-        <Field focusable label="Sleep drain" description="Shown after the first sleep of 5 minutes or more on battery." />
-      )}
+      {sleeps.slice(-5).reverse().map((s) => (
+        <InfoField key={s.t} label={`Sleep ${s.t}`} value={`${s.wh} Wh in ${hm(s.h)} (${s.w} W)`} />
+      ))}
       {(games.length > 0 || sleeps.length > 0) && (
         <ButtonItem layout="below" onClick={() => void mod.action("battery", "clear_usage")}>Clear battery use history</ButtonItem>
       )}

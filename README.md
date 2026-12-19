@@ -17,19 +17,20 @@ Tested on both devices; see [Tested devices](#tested-devices) for the few differ
 | Overview | Device, system interfaces, live sensor values, CPU boost state, hardware check (fork) |
 | Audio | Dolby speaker tuning from ASUS' own driver package as a PipeWire filter chain (profiles, voicings, per-game presets, leveler, dialog enhancer, pre-gain, pause on headphones); microphone noise suppression (RNNoise); headphone EQ with AutoEQ profiles |
 | Controller | Grip vibration strength, Enhanced Vibration, rumble on the impulse triggers, gyro axis fix for Steam Input, Steam Input layout without trackpads and phantom rear buttons, shortcuts on the back buttons (screenshot, Quick Access, Steam menu, keyboard, volume…), the Armoury Crate button opening Ally Companion (short press: panel, long press: settings page), stick drift check with a suggested deadzone, reconnect after a hang |
-| Lighting | Joystick rings: static colour, breathing, colour cycle, rainbow, duality (one colour per stick), battery level display |
-| Power & battery | Operating mode (Silent, Performance, Turbo, Manual with TDP, boost and GPU clock) and VRAM size (fork), CPU boost off (on the Xbox Ally X with the frequency cap kept after charger events), fan curve pinning against fans stuck at full speed after sleep (up to SteamOS 3.9.1; 3.9.2 fixes this itself) and custom curves per profile (from 85 °C never below the factory curve), charge limit and "charge to 100 % once", battery health with daily history, controller power saving in sleep, travel mode (no wake from buttons, deeper controller sleep, lights off), boot sound |
+| Lighting | Joystick rings: static colour, breathing, colour cycle, rainbow, duality (one colour per stick), battery level display, turn off after an idle time (fork) |
+| Power & battery | Separate settings for battery and charger (fork), operating mode (Silent, Performance, Turbo, Manual with TDP, boost and GPU clock), CPU threads (SMT), CPU energy preference and VRAM size (fork), CPU boost off (on the Xbox Ally X with the frequency cap kept after charger events), fan curve pinning against fans stuck at full speed after sleep (up to SteamOS 3.9.1; 3.9.2 fixes this itself) and custom curves per profile (from 85 °C never below the factory curve), charge limit and "charge to 100 % once", battery health with daily history, controller power saving in sleep, travel mode (no wake from buttons, deeper controller sleep, lights off), boot sound |
 | Game profiles | Per-game operating mode and TDP, lighting, vibration strength, CPU boost and fan curve (per-game sound lives on the Audio page) |
 | News | SteamOS releases of the installed channel with the Ally-related changes, BIOS for the board (EZ Flash download), known issues; new items as a toast |
 | System | Plugin updates, settings backup and restore, diagnostics |
-| Graphics & Windows features | Per-game frame generation (lsfg-vk), sharpening (vkBasalt), colour modes like GameVisual (vkBasalt LUTs), FSR 4 upgrade (GE-Proton, also found when installed by ProtonUp-Qt or ProtonPlus), render resolution; installs those tools into the home folder (SteamOS and Bazzite); where the rest of AMD's and Armoury Crate's features are (fork) |
+| Graphics & Windows features | Per-game frame generation (lsfg-vk), sharpening (vkBasalt), colour modes like GameVisual (vkBasalt LUTs), FSR 4 upgrade (GE-Proton, also found when installed by ProtonUp-Qt or ProtonPlus), render resolution; installs those tools into the home folder (SteamOS and Bazzite) (fork) |
 
-The Quick Access panel is a Command Center like Armoury Crate's (fork): operating mode with manual
-TDP, boost and GPU clock (per game if wanted), CPU boost; brightness, the game's resolution, refresh
-rate, frame limit, VRR, scaling mode and filter (FSR/RSR, NIS) with sharpness, performance overlay;
-the running game's frame generation, sharpening and colour mode; a real-time monitor; airplane
-mode, Wi-Fi, Bluetooth, microphone mute, lighting, travel mode, battery care; the sound preset and
-light brightness. Display values are Steam's own settings, so Steam's Performance tab shows the
+The Quick Access panel is a Command Center like Armoury Crate's (fork): separate settings for battery
+and charger; operating mode with manual TDP, boost and GPU clock (per game if wanted), CPU boost, CPU
+threads, energy preference; brightness, the game's resolution, refresh rate, frame limit, VRR, scaling
+mode and filter (FSR/RSR, NIS) with sharpness, performance overlay, panel overdrive and the refresh
+rate unlock for panels gamescope does not know; the running game's frame generation, sharpening and
+colour mode; a real-time monitor; airplane mode, Wi-Fi, Bluetooth, microphone mute, travel mode,
+battery care; the sound preset and the lighting (on/off, brightness, turn off when idle). Display values are Steam's own settings, so Steam's Performance tab shows the
 same and saves them per game. With "Armoury Crate button opens this panel" on, a short press of the
 Armoury Crate button opens the panel and a long press the fullscreen view (Quick Access → Ally
 Companion → All settings, or Steam's Settings → Ally Companion).
@@ -77,6 +78,11 @@ What this fork changes for the RC73YA:
 - **Manual TDP**: asus-armoury has no power limits for the RC73YA, so the limits go to the amdgpu
   power caps (`power1_cap` sustained, `power2_cap` boost), within 4–20 W like steamos-manager's
   device file for this board, in the firmware's performance profile.
+- **Refresh rate**: gamescope has no display profile for this panel, so Steam shows no refresh rate
+  and gamescope cannot switch it. Quick Access → Ally Companion → Display → "Unlock the refresh
+  rate" writes one for the built-in panel from its EDID to `~/.config/gamescope/` (home folder only,
+  so SteamOS and Bazzite alike); after a restart the refresh rate and frame limits show in the panel
+  and in Steam's Performance tab.
 - Lighting, fan curves, battery and the rest detect their sysfs interfaces at runtime and are
   greyed out with a reason if the RC73YA lacks one.
 

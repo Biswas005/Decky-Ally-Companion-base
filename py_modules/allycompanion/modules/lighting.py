@@ -13,7 +13,10 @@ That packet layout is the one Handheld Daemon documents for the Ally.
 Duality gives each stick its own colour: the four MCU zones as Handheld Daemon numbers them
 (1, 2 the left ring, 3, 4 the right), each set to a static colour, brightness folded into the colour.
 
-Travel mode (another module) suppresses the lighting: the rings go dark until it ends.
+Travel mode (another module) suppresses the lighting: the rings go dark until it ends. So does
+"turn off after": the frontend sees controller input (Steam's controller state) and reports idle
+after the chosen time (idleOff seconds, also per game and per power source); the next input lights
+the rings again.
 
 The battery mode colours the rings by charge level (red pulse below 15 %) and follows power
 supply events. "Show the charge while plugged in" switches any other mode to the battery display
@@ -43,6 +46,7 @@ LOW_BATTERY = 15
 BATTERY_POLL_S = 60.0
 RESUME_DELAYS_S = (2.0, 4.0)
 SUPPLY_DIR = "sys/class/power_supply"
+IDLE_CHOICES = (0, 15, 30, 60, 120, 300, 600, 1800)  # seconds; 0: never
 _HEX = re.compile(r"^#?([0-9a-fA-F]{6})$")
 
 
@@ -69,6 +73,9 @@ def clean_values(values: Any) -> Dict[str, Any]:
         out["brightness"] = max(0, min(100, int(b)))
     if values.get("speed") in SPEEDS:
         out["speed"] = values["speed"]
+    idle = values.get("idleOff")
+    if isinstance(idle, int) and not isinstance(idle, bool) and idle in IDLE_CHOICES:
+        out["idleOff"] = idle
     return out
 
 
@@ -113,7 +120,7 @@ class Lighting(Module):
     title = "Lighting"
     toggle = True
     defaults = {"enabled": False, "mode": "static", "color": "#ff0040", "color2": "#000000", "brightness": 60,
-                "speed": "medium", "chargeOverlay": False}
+                "speed": "medium", "idleOff": 0, "chargeOverlay": False}
 
     def __init__(self) -> None:
         super().__init__()
@@ -123,11 +130,12 @@ class Lighting(Module):
         self._shown = ""
         self._hw_lock = threading.Lock()  # one packet sequence to the MCU at a time, whichever thread
         self._suppressed = False  # travel mode: rings dark
+        self._idle = False  # no controller input for idleOff seconds: rings dark
 
     # ------------------------------------------------------------- settings
     def normalize(self, cfg: Dict[str, Any]) -> None:
         clean = clean_values(cfg)
-        for k in ("mode", "color", "color2", "brightness", "speed"):
+        for k in ("mode", "color", "color2", "brightness", "speed", "idleOff"):
             cfg[k] = clean.get(k, self.defaults[k])
         cfg["chargeOverlay"] = cfg.get("chargeOverlay") is True
 
@@ -135,7 +143,7 @@ class Lighting(Module):
         out = {k: self.cfg.get(k, v) for k, v in self.defaults.items()}
         out.update(self._override)
         out["chargeOverlay"] = bool(self.cfg.get("chargeOverlay"))  # not a per-game value
-        if self._suppressed:
+        if self._suppressed or (self._idle and out.get("idleOff")):
             out["mode"], out["chargeOverlay"] = "off", False
         return out
 
@@ -155,6 +163,15 @@ class Lighting(Module):
         """Travel mode: rings dark while on, the chosen lighting back afterwards."""
         if bool(on) != self._suppressed:
             self._suppressed = bool(on)
+            await self.reapply_if_enabled()
+
+    def actions(self):
+        return {"set_idle": self.set_idle}
+
+    async def set_idle(self, on: bool) -> None:
+        """The frontend saw no controller input for idleOff seconds (on) or input again (off)."""
+        if bool(on) != self._idle:
+            self._idle = bool(on)
             await self.reapply_if_enabled()
 
     async def set_override(self, values: Optional[Dict[str, Any]]) -> None:
@@ -194,7 +211,10 @@ class Lighting(Module):
 
     def details(self) -> Dict[str, Any]:
         eff = self.effective()
-        return {**eff, "shown": self._shown, "override": bool(self._override), "suppressed": self._suppressed,
+        own = {k: self.cfg.get(k, self.defaults[k]) for k in ("mode", "color", "color2", "brightness", "speed", "idleOff")}
+        return {**eff, "idleOff": {**self.cfg, **self._override}.get("idleOff", 0), "idle": self._idle,
+                "idleChoices": list(IDLE_CHOICES), "global": own,
+                "shown": self._shown, "override": bool(self._override), "suppressed": self._suppressed,
                 "brightnessRaw": sysfs.read_int(sysfs.p(f"{LED_DIR}/brightness")),
                 "intensity": sysfs.read_str(sysfs.p(f"{LED_DIR}/multi_intensity"))}
 
@@ -222,6 +242,7 @@ class Lighting(Module):
             await self.on_resume(0.0)  # re-applied a moment later, as after sleep
 
     async def on_resume(self, slept_s: float) -> None:
+        self._idle = False  # woken up by hand: lit until the next idle report
         if self.enabled and (self._resume_task is None or self._resume_task.done()):
             self._resume_task = asyncio.get_running_loop().create_task(self._after_resume())
 

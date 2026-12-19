@@ -1,4 +1,4 @@
-import { ButtonItem, DropdownItem, Field, PanelSection, PanelSectionRow, SliderField } from "@decky/ui";
+import { ButtonItem, DropdownItem, Field, PanelSection, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
 import { toaster } from "@decky/api";
 import { useEffect, useState } from "react";
 import { appName } from "../appWatcher";
@@ -11,7 +11,9 @@ import { restartSteam } from "../steamRestart";
 import { mod, usePluginState } from "../store";
 import { t } from "../strings";
 import { FRONTEND_VERSION } from "../version";
-import { DisplaySection, GameEffectsSection, MonitorSection, OperatingModeSection, QuickSection } from "./CommandCenter";
+import { scopeSuffix, useLayer } from "../powerScope";
+import type { LightingValues } from "../types";
+import { DisplaySection, GameEffectsSection, MonitorSection, OperatingModeSection, QuickSection, useSliderValue } from "./CommandCenter";
 import { isActive } from "./ModuleRow";
 
 let reopenTried = false;
@@ -77,23 +79,48 @@ function Sound() {
   );
 }
 
-function LightBrightness() {
-  const s = usePluginState().state;
-  const m = s?.modules.lighting;
-  const appId = s?.modules.profiles?.details.runningApp ?? null;
-  // a running game with its own lighting: its profile wins, so the slider changes that profile
-  const own = appId && m?.details.override ? s?.modules.profiles?.details.apps?.[appId]?.lighting : undefined;
-  const [value, setValue] = useState<number>(m?.details.brightness ?? 60);
-  useEffect(() => setValue(m?.details.brightness ?? 60), [m?.details.brightness]);
-  const send = useDebounced((v: number) => void (own && appId
-    ? mod.action("profiles", "set_app", { appId, part: "lighting", values: { ...own, brightness: v }, name: appName(appId) })
-    : mod.options("lighting", { brightness: v })));
-  if (!m || !m.enabled || !isActive(m) || m.details.mode === "off") return null;
+export const LIGHT_DEFAULTS: LightingValues = { mode: "static", color: "#ff0040", color2: "#000000", brightness: 60, speed: "medium", idleOff: 0 };
+
+export function idleLabel(sec: number): string {
+  if (!sec) return "Never";
+  return sec < 60 ? `After ${sec} s` : `After ${sec / 60} min`;
+}
+
+/** The rings: on/off, brightness and the idle timeout, in the layer the controls edit (game, power source or own). */
+function Lights() {
+  const m = usePluginState().state?.modules.lighting;
+  const d = m?.details;
+  const layer = useLayer("lighting", d?.global ?? LIGHT_DEFAULTS, (v) => mod.options("lighting", v));
+  const v = layer.values;
+  const [value, setValue] = useSliderValue(v.brightness ?? 60);
+  const send = useDebounced((x: number) => void layer.save({ brightness: x }));
+  if (!m || !d || !isActive(m)) return null;
+  const on = m.enabled && v.mode !== "off";
+  const toggle = async (next: boolean) => {
+    if (next && !m.enabled) await mod.enable("lighting", true);
+    await layer.save({ mode: next ? (v.mode === "off" ? "static" : v.mode) : "off" });
+  };
+  const where = layer.scope.label ? `Lighting${scopeSuffix(layer.scope)}` : t.lighting;
   return (
-    <PanelSectionRow>
-      <SliderField label={t.lighting} value={value} min={0} max={100} step={5} showValue valueSuffix=" %"
-        onChange={(v) => { setValue(v); send(v); }} />
-    </PanelSectionRow>
+    <>
+      <PanelSectionRow>
+        <ToggleField label={where} checked={on} description={d.suppressed ? "Travel mode keeps the rings dark." : undefined}
+          onChange={(x) => void toggle(x)} />
+      </PanelSectionRow>
+      {on && v.mode !== "battery" && (
+        <PanelSectionRow>
+          <SliderField label="Brightness" value={value} min={0} max={100} step={5} showValue valueSuffix=" %"
+            onChange={(x) => { setValue(x); send(x); }} />
+        </PanelSectionRow>
+      )}
+      {on && (
+        <PanelSectionRow>
+          <DropdownItem label="Turn off when idle" rgOptions={(d.idleChoices ?? [0]).map((sec) => ({ data: sec, label: idleLabel(sec) }))}
+            selectedOption={v.idleOff ?? 0} description={v.idleOff ? "No button or stick input for that long; any input lights them again." : undefined}
+            onChange={(o) => void layer.save({ idleOff: o.data })} />
+        </PanelSectionRow>
+      )}
+    </>
   );
 }
 
@@ -183,7 +210,7 @@ export function QuickAccess() {
       <CommandCenter />
       <PanelSection title="Sound and lighting">
         <Sound />
-        <LightBrightness />
+        <Lights />
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={() => openPage("overview")}>{t.allSettings}</ButtonItem>
         </PanelSectionRow>
